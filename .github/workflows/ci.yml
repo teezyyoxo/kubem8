@@ -1,4 +1,4 @@
-name: Bash checks
+name: CLI checks
 
 on:
   push:
@@ -20,6 +20,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Build and check Go
+        run: |
+          set -e
+          test -z "$(gofmt -l main.go internal/cli)"
+          go vet ./...
+          go test ./...
+          go build -trimpath -o bin/kubem8 .
       - name: Check Bash syntax and standalone scripts
         run: |
           set -e
@@ -30,8 +41,41 @@ jobs:
       - name: ShellCheck
         if: runner.os == 'Linux'
         run: shellcheck -x kdel kdescribe klog kscale install.sh scripts/build.sh tests/*.sh tests/mock.bash
-      - name: Test commands against a mock kubectl
-        run: /bin/bash tests/run.sh
+      - name: Test both builds against the same mock kubectl
+        run: |
+          set -e
+          /bin/bash tests/run.sh
+          /bin/bash tests/run.sh --go bin/kubem8
+      - name: Test Zsh completion
+        run: |
+          set -e
+          if ! command -v zsh >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y zsh
+          fi
+          zsh -f tests/completion.zsh
       - name: Check JSONPath output offline
         if: runner.os == 'Linux'
         run: bash tests/jsonpath.sh
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Test native Go commands
+        shell: pwsh
+        run: |
+          go test ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -trimpath -o bin/kubem8.exe .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in "klog","kdescribe","kdel","kscale") {
+            Copy-Item -LiteralPath bin/kubem8.exe -Destination "bin/$name.exe"
+            $helpText = & "./bin/$name.exe" --help
+            if ($LASTEXITCODE -or $helpText[0] -notlike "Usage: $name *") { throw "$name help failed" }
+          }

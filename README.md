@@ -1,32 +1,83 @@
 # kubem8
 
-Four Bash shortcuts for the part of Kubernetes where you know the pod is called *something* like `checkout` and refuse to type `checkout-7d86b8c44c-v9rxs`.
+Kubernetes shortcuts for the part where you know the pod is called *something* like `checkout` and refuse to type `checkout-7d86b8c44c-v9rxs`.
 
 ```bash
-klog checkout -n dev --tail 50
-kdescribe -n dev checkout
-kscale get checkout -n dev
-kdel checkout -n dev --dry-run
+kubem8 logs checkout -n dev --tail 50
+kubem8 describe checkout -n dev
+kubem8 scale get checkout -n dev
+kubem8 delete checkout -n dev --dry-run
 ```
 
 Type the part you remember. If one name matches, kubem8 uses it. If several match, pick a number. Deletes and replica changes still need confirmation.
 
-**Available now** · [Install the Bash scripts](#install) · [Read the changelog](CHANGELOG.md) · [Compare CLI builds](#cli-builds)
+**Already using kubem8?** Keep your shortcuts. The Go build understands all four names, and each Bash script still works on its own.
 
-| I want to… | Command | Default search |
+| I want to… | Go CLI | Shortcut on either build | Default search |
+| --- | --- | --- | --- |
+| [Read or follow logs](#read-the-logs) | `kubem8 logs` | `klog` | Pods |
+| [Find out why a workload is unhappy](#inspect-a-workload) | `kubem8 describe` | `kdescribe` | Pods and Deployments |
+| [See or change the replica count](#check-and-change-replicas) | `kubem8 scale` | `kscale` | Deployments and StatefulSets |
+| [Delete one resource](#delete-one-resource) | `kubem8 delete` | `kdel` | Pods |
+
+[Compare builds](#cli-builds) · [Install](#install) · [Enable Zsh completion](#zsh-completion) · [Changelog](CHANGELOG.md)
+
+## CLI builds
+
+Both builds use the `kubectl` on your `PATH` and your existing Kubernetes configuration. Neither requires `jq`. **Go is the recommended build for new installations.** If you only need a single shortcut, copying its Bash script is the quickest option.
+
+| Build | What you get | What you need |
 | --- | --- | --- |
-| [Read or follow logs](#read-the-logs) | `klog` | Pods |
-| [Find out why a workload is unhappy](#inspect-a-workload) | `kdescribe` | Pods and Deployments |
-| [See or change the replica count](#check-and-change-replicas) | `kscale` | Deployments and StatefulSets |
-| [Delete one resource](#delete-one-resource) | `kdel` | Pods |
+| [Go](#go-on-linux-and-macos) | One native executable, unified subcommands, optional shortcuts, embedded Zsh completion | Go 1.22+ to compile. Only `kubectl` at runtime. |
+| [Bash](#lightweight-bash-scripts) | Four independent scripts you can install together or copy individually | Bash and `kubectl`. No compilation. |
+| Python | Under consideration | No Python package is available. |
+
+The examples below use the shortcuts. With just the Go binary, replace `klog` with `kubem8 logs` or even `kubem8 klog`. The same pattern works for the other three commands.
 
 ## Install
 
-You'll need Bash and a configured `kubectl`. No `jq`, Python, or extra packages for parsing logs. You can run these commands from a Zsh terminal too. Each script starts Bash itself.
+Start in a checkout of the repository. The Go build is available from source.
 
 ```bash
 git clone https://github.com/teezyyoxo/kubem8.git
 cd kubem8
+```
+
+### Go on Linux and macOS
+
+```bash
+go build -trimpath -o bin/kubem8 .
+bash install.sh --go ./bin/kubem8
+export PATH="$HOME/.local/bin:$PATH"
+kubem8 --help
+klog --help
+```
+
+This installs `kubem8` and four relative symlinks in `~/.local/bin`. The executable checks the name you invoked to choose the command. You can also run `./bin/kubem8` directly.
+
+**Want to keep your Bash shortcuts?** Install just the Go executable alongside them with `install -m 755 bin/kubem8 "$HOME/.local/bin/kubem8"` if the directory exists and that filename is free. Or use `bash install.sh --go ./bin/kubem8 --bin-dir "$HOME/.local/kubem8-go"` and put that directory first on `PATH` when you want Go to handle the shortcuts.
+
+To uninstall the Go build and links, run `bash install.sh --go ./bin/kubem8 --uninstall` with the same binary and destination. Uninstall before rebuilding so the installer can verify the installed copy. It refuses to overwrite conflicting commands.
+
+### Go on Windows
+
+Build from PowerShell. The following commands put the executable and its shortcuts in the checkout's `bin` directory for the current session.
+
+```powershell
+go build -trimpath -o bin/kubem8.exe .
+foreach ($name in 'klog', 'kdescribe', 'kdel', 'kscale') {
+    Copy-Item -LiteralPath bin/kubem8.exe -Destination "bin/$name.exe"
+}
+$env:Path = "$PWD\bin;$env:Path"
+kubem8 --help
+klog --help
+```
+
+You can skip the copies if you only use `kubem8 logs`, `kubem8 describe`, `kubem8 delete`, and `kubem8 scale`. Refresh the copies after rebuilding.
+
+### Lightweight Bash scripts
+
+```bash
 bash install.sh
 export PATH="$HOME/.local/bin:$PATH"   # if it's not already there
 klog --help
@@ -37,7 +88,7 @@ The installer puts all four commands in `~/.local/bin`. If you needed the `expor
 <details>
 <summary>Install one command, use a custom directory, or uninstall</summary>
 
-Each file in the repo root works on its own. For just `klog`, run the following from the checkout.
+Each of the four Bash commands in the repo root works on its own. For just `klog`, run the following from the checkout.
 
 ```bash
 mkdir -p "$HOME/.local/bin"
@@ -54,6 +105,34 @@ bash install.sh --bin-dir "$HOME/bin" --uninstall
 For the default location, use `bash install.sh --uninstall`. The installer checks all four paths before making changes. If an existing copy differs, back it up and move it aside first. For an upgrade, uninstall from your original checkout before updating it, then install again.
 
 </details>
+
+## Zsh completion
+
+The same completion file supports `kubem8` and all four shortcuts. It works with the standalone Bash scripts, too.
+
+```zsh
+mkdir -p "$HOME/.zsh/completions"
+kubem8 completion zsh > "$HOME/.zsh/completions/_kubem8"
+```
+
+For Bash-only installs, replace the second command with `cp completions/_kubem8 "$HOME/.zsh/completions/"` from the repo. Add these lines to `~/.zshrc` and start a new shell.
+
+```zsh
+fpath=("$HOME/.zsh/completions" $fpath)
+autoload -Uz compinit
+compinit
+```
+
+If your Zsh framework already runs `compinit`, put the `fpath` line before the framework loads and skip the other two lines.
+
+| Type this, then press Tab | Suggestions |
+| --- | --- |
+| `kubem8 lo` | `logs` |
+| `klog --pr` | `--previous` |
+| `kubem8 scale -t ` | `deployment` or `statefulset` |
+| `klog --tail ` | Common line counts, including `-1` |
+
+**Completion is offline by default.** To also suggest names from your current context, set `export KUBEM8_COMPLETE_LIVE=1` in Zsh. This allows read-only `kubectl get` requests with a two-second request timeout. Try `kdescribe -n ` for namespaces, `klog -n dev check` for pods, or `klog -n dev FULL_POD_NAME -c ` for containers. Container completion needs a full resource name and a single namespace. Use `unset KUBEM8_COMPLETE_LIVE` to go offline again.
 
 ## Your first lookup
 
@@ -115,7 +194,7 @@ becomes
 [2026-06-03T09:42:11Z] [WARN] - Retrying inventory
 ```
 
-Use `--raw` to retain extra fields such as `attempt`. Plain text, stack traces, nested JSON, and records the formatter can't recognize pass through as text. Formatting runs in Bash without starting an external process for each field.
+Use `--raw` to retain extra fields such as `attempt`. Plain text, stack traces, nested JSON, and records the formatter can't recognize pass through as text. Go uses its standard JSON decoder. Bash recognizes a smaller set of JSON escapes. Use `--raw` for byte-for-byte log capture on either build.
 
 ## Inspect a workload
 
@@ -200,28 +279,23 @@ Invalid arguments return exit code `2`. No matches, invalid selections, and fail
 
 ## Working on kubem8
 
-Shared Bash lives in [lib/](lib/), with command-specific code in [commands/](commands/). Edit those files and regenerate the standalone scripts in the root. Include the regenerated files in your change so downloading a single command keeps working.
+The Go entry point is [main.go](main.go), with command logic in [internal/cli/](internal/cli/). The binary embeds [completions/_kubem8](completions/_kubem8) at build time. Rebuild after editing the completion file.
+
+Shared Bash lives in [lib/](lib/), with command-specific code in [commands/](commands/). Regenerate the standalone Bash scripts after editing their sources. Include the regenerated files in your change so downloading a single command keeps working.
 
 ```bash
 bash scripts/build.sh
 bash scripts/build.sh --check
-bash tests/run.sh         # Mock kubectl, including delete and scale
+go test ./...
+go vet ./...
+go build -trimpath -o bin/kubem8 .
+bash tests/run.sh         # Bash commands
+bash tests/run.sh --go ./bin/kubem8  # Same scenarios plus unified Go commands
+zsh -f tests/completion.zsh
 bash tests/jsonpath.sh    # Local kubectl client and a disposable offline fixture
 shellcheck -x kdel kdescribe klog kscale install.sh scripts/build.sh tests/*.sh tests/mock.bash
 ```
 
 The tests need no running cluster. [CI](.github/workflows/ci.yml) checks Bash syntax, generated files, ShellCheck, and command behavior. The offline test exercises [kubectl's JSONPath printer](https://kubernetes.io/docs/reference/kubectl/jsonpath/) with sample Pods, Deployments, and StatefulSets.
 
-## CLI builds
-
-**Bash is the only build available today.** A future Go or Python build would still run in your terminal. The goal is to keep commands like `klog checkout -n dev -f` working exactly as you type them today.
-
-| Build | Availability | How you'd install it | Best fit |
-| --- | --- | --- | --- |
-| Bash | Available now | Run `bash install.sh` or copy one command. Requires Bash and `kubectl`. | You want to read, edit, or share a script. |
-| Go | Proposed | Download a [compiled executable](https://go.dev/doc/tutorial/compile-install) for your OS and CPU. No Go installation needed. | You want a single file to distribute to workstations or CI runners. |
-| Python | Under consideration | Install a [Python CLI package](https://packaging.python.org/en/latest/guides/creating-command-line-tools/) with a tool like `pipx`. Requires a compatible Python interpreter. | Your team already manages Python tools or wants to extend the log formatter in Python. |
-
-**Zsh users** can run the Bash commands today. Native Zsh tab completion could work with any of these builds.
-
-For each release, check the [changelog](CHANGELOG.md) for the builds that shipped, installation requirements, and any differences in commands or flags. When preparing a release, use the [release notes template](.github/RELEASE_TEMPLATE.md) and update this table if availability changes.
+For each release, check the [changelog](CHANGELOG.md) for the builds that shipped, installation requirements, and any differences in commands or flags. When preparing a release, use the [release notes template](.github/RELEASE_TEMPLATE.md) and update the [build comparison](#cli-builds) if availability changes.

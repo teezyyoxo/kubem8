@@ -6,12 +6,16 @@
 
 | Build | Availability | Requirements and installation |
 | --- | --- | --- |
-| Bash | Available from this checkout | Bash and a configured `kubectl`. Run `bash install.sh` or [install a single command](README.md#install). |
-| Go | Proposed | No binary published. |
+| Go | Recommended, available from source | [Build with Go 1.22+](README.md#install). The binary requires only `kubectl` at runtime. Use unified subcommands or the four shortcuts. |
+| Bash | Lightweight alternative | Bash and a configured `kubectl`. Run `bash install.sh` or [install a single command](README.md#lightweight-bash-scripts). |
 | Python | Under consideration | No package published. |
 
 ### Added
 
+- Go provides `kubem8 logs`, `kubem8 describe`, `kubem8 delete`, and `kubem8 scale` in a single executable. It also recognizes `klog`, `kdescribe`, `kdel`, and `kscale` as executable names or subcommands.
+- [Zsh completion](README.md#zsh-completion) supports both builds. Commands, flags, resource types, and common tail sizes complete offline. Set `KUBEM8_COMPLETE_LIVE=1` to suggest namespaces, resource names, and containers from the current context.
+- `bash install.sh --go FILE` installs a compiled binary and links the four shortcuts on Linux and macOS. The original `bash install.sh` still installs the Bash scripts.
+- Both builds run the same mock-cluster scenarios. CI also checks Go unit tests, Zsh completion, and Windows command names.
 - All four commands support `--help`, `--exact`, `--no-color`, and a resource type filter with `-t` or `--type`.
 - `klog` supports following logs, selecting a container, reading the previous instance, customizing the tail length, and preserving the original output with `--raw`.
 - `klog` and `kdescribe` can search across namespaces with `-A`.
@@ -22,7 +26,7 @@
 
 - Resource lookups use structured output from `kubectl`. Scaling reads the desired replica count from the list response and checks it again when applying the change.
 - Scaling to zero requires a second confirmation. Delete and scale requests use the context selected during lookup.
-- Log formatting runs in Bash without launching separate programs for each JSON field. Menus and log headers go to standard error so redirected logs stay clean.
+- Go formats logs with its standard JSON decoder. The Bash formatter runs without launching separate programs for each JSON field. Both send menus and log headers to standard error so redirected logs stay clean.
 
 ### Fixed
 
@@ -31,5 +35,7 @@
 - Unrecognized log records retain their original text. A failed `kubectl logs` command now returns a failing exit status.
 
 ### Upgrading
+
+Existing Bash installations need no changes. To try Go alongside Bash, run `go build -o bin/kubem8 .` and use `./bin/kubem8`, or install Go into a separate directory with `--bin-dir`. The installer refuses to replace another build's shortcuts.
 
 The commands remain `klog`, `kdescribe`, `kdel`, and `kscale`. The default namespace is still `default`. Existing standalone copies work independently. Back up and move older copies before installing into the same directory. Scripts that relied on regex searches or passed unsupported flags need updating.

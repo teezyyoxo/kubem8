@@ -4,18 +4,32 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 bin="$tmp/local bin"
 cleanup() {
-    rm -f "$tmp"/{stdout,stderr,calls,kubectl} "$bin"/{kdel,klog,kdescribe,kscale}
+    rm -f "$tmp"/{stdout,stderr,calls,kubectl} "$bin"/{kubem8,kdel,klog,kdescribe,kscale}
     if [[ -d $bin ]]; then rmdir "$bin"; fi
     rmdir "$tmp"
 }
 trap cleanup EXIT
 
-# Block any fallback to a developer's kubectl, even if loading the mock fails.
-printf '#!/usr/bin/env bash\nexit 99\n' > "$tmp/kubectl"
+# Go spawns a separate executable. Both builds use the same mock and trace.
+cat > "$tmp/kubectl" <<'MOCK'
+#!/usr/bin/env bash
+source "$KUBEM8_MOCK" || exit 99
+kubectl "$@"
+MOCK
 chmod +x "$tmp/kubectl"
+export KUBEM8_MOCK="$PWD/tests/mock.bash"
 export PATH="$tmp:$PATH" KUBECONFIG="$tmp/no-cluster"
 export TRACE="$tmp/calls" LOG_DATA='' FAIL_ON='' MISSING_REPLICAS=''
 checks=0
+build=Bash
+installer=("$BASH" install.sh)
+if [[ ${1-} == --go ]]; then
+    build=Go
+    installer+=(--go "${2:?Usage: bash tests/run.sh --go /path/to/kubem8}")
+    "${installer[@]}" --bin-dir "$bin" >/dev/null
+else
+    export BASH_ENV=$KUBEM8_MOCK
+fi
 
 fail_test() {
     printf 'FAIL: %s\n' "$1" >&2
@@ -36,7 +50,19 @@ run() {
     shift 2
     test_command=$*
     : > "$TRACE"
-    printf '%s' "$input" | BASH_ENV="$PWD/tests/mock.bash" "$BASH" "$@" > "$tmp/stdout" 2> "$tmp/stderr" || status=$?
+    local -a cmd
+    if [[ $1 == install.sh ]]; then
+        shift
+        cmd=("${installer[@]}" "$@")
+    elif [[ $build == Go ]]; then
+        local target=$1
+        shift
+        if [[ $target != */* ]]; then target=$bin/$target; fi
+        cmd=("$target" "$@")
+    else
+        cmd=("$BASH" "$@")
+    fi
+    printf '%s' "$input" | "${cmd[@]}" > "$tmp/stdout" 2> "$tmp/stderr" || status=$?
     out=$(<"$tmp/stdout")
     err=$(<"$tmp/stderr")
     calls=$(<"$TRACE")
@@ -181,6 +207,30 @@ run 2 '' klog api --container -p
 run 2 '' klog api --tail x
 run 2 '' klog one two
 
+if [[ $build == Go ]]; then
+    run 0 '' kubem8 --help
+    has "$out" 'Usage: kubem8'
+    run 2 '' kubem8 unknown
+    equal "$calls" ''
+    run 0 '' kubem8 completion zsh
+    [[ $out == "$(<completions/_kubem8)" ]] || fail_test 'Rebuild kubem8 to embed the latest completion file'
+    run 0 '' kubem8 logs worker --raw
+    equal "$out" "$LOG_DATA"
+    run 0 '' kubem8 describe web -n dev
+    equal "$out" 'mock: describe deployment web -n dev'
+    run 0 '' kubem8 scale get cache
+    has "$out" 'has 0 replicas configured'
+    run 0 '' kubem8 delete worker --dry-run
+    no_change
+    run 0 '' kubem8 klog worker --raw
+    equal "$out" "$LOG_DATA"
+    # Neither installer may take over shortcuts belonging to the other build.
+    if "$BASH" install.sh --bin-dir "$bin" > /dev/null 2>&1; then
+        fail_test 'Bash installer replaced Go links'
+    fi
+    [[ -L $bin/klog ]] || fail_test 'Bash installer changed a Go shortcut'
+fi
+
 # Installer preflights every destination and preserves unrelated files.
 run 0 '' install.sh --bin-dir "$bin"
 run 0 '' install.sh --bin-dir "$bin"
@@ -190,15 +240,27 @@ for tool in klog kdescribe kdel kscale; do
 done
 run 0 '' "$bin/kdescribe" web
 has "$calls" 'describe deployment web'
-run 1 '' install.sh --bin-dir .
-has "$err" 'Refusing to modify'
+if [[ $build == Bash ]]; then
+    run 1 '' install.sh --bin-dir .
+    has "$err" 'Refusing to modify'
+else
+    [[ -L $bin/klog && -f $bin/kubem8 ]] || fail_test 'Missing Go shortcut'
+fi
 run 0 '' install.sh --uninstall --bin-dir "$bin"
-[[ ! -e $bin/klog && ! -e $bin/kdel && ! -e $bin/kscale && ! -e $bin/kdescribe ]] ||
+[[ ! -e $bin/klog && ! -L $bin/klog && ! -e $bin/kdel && ! -e $bin/kscale && ! -e $bin/kdescribe && ! -e $bin/kubem8 ]] ||
     fail_test 'Uninstaller left a command behind'
+if [[ $build == Go ]]; then
+    "$BASH" install.sh --bin-dir "$bin" >/dev/null
+    run 1 '' install.sh --bin-dir "$bin"
+    run 1 '' install.sh --uninstall --bin-dir "$bin"
+    cmp -s klog "$bin/klog" || fail_test 'Go installer changed a Bash shortcut'
+    [[ ! -e $bin/kubem8 ]] || fail_test 'Partial Go installation'
+    "$BASH" install.sh --uninstall --bin-dir "$bin" >/dev/null
+fi
 printf 'unrelated\n' > "$bin/kscale"
 run 1 '' install.sh --bin-dir "$bin"
 run 1 '' install.sh --uninstall --bin-dir "$bin"
 equal "$(<"$bin/kscale")" unrelated
-[[ ! -e $bin/klog ]] || fail_test 'Partial installation'
+[[ ! -e $bin/klog && ! -e $bin/kubem8 ]] || fail_test 'Partial installation'
 
-printf 'PASS: %d command scenarios (mock kubectl)\n' "$checks"
+printf 'PASS: %d %s scenarios (mock kubectl)\n' "$checks" "$build"
