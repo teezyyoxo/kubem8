@@ -1,110 +1,227 @@
-# kubem8 - Kubernetes Administration for Newbies 🛳️
-*Your friendly kube-mate for managing pods, logs, scaling, and more — without the yak shaving*. ;)
+# kubem8
 
-These are simple Bash helpers for working with `kubectl` without needing to manually copy full pod names every time. It is one of my biggest pet peeves of using Kubernetes, and there's no way I'd willingly continue to subject myself to such torture, lol.
+Four Bash shortcuts for the part of Kubernetes where you know the pod is called *something* like `checkout` and refuse to type `checkout-7d86b8c44c-v9rxs`.
 
-**IMPORTANT**: By using these tools, it is assumed that you are using Bash **and** have kubectl installed, with a cluster **that is online**.
-
-Each script has the option/flag definitions in the code themselves.
-
----
-
-## 🧰 Features
-🔍 Search pods and deployments by name substring.
-
-🧾 View pod logs with klog, nicely colorized for JSON-formatted log lines (INFO/ERROR/TRACE), including multi-line stack traces.
-
-📄 Describe pods and deployments with kdescribe, showing detailed info and rich metadata.
-
-🗑️ Delete pods and deployments safely with kdel, including interactive selection and confirmation prompts.
-
-🚀 Interactive prompt if multiple matches found, to pick the exact resource.
-
-🧭 Optional `-n` / `--namespace` flag support for all commands; defaults to the default namespace if not specified.
-
-➡️ Optional `-t` / `--type` flag support for all commands; defaults to "pod" if not specified.
-
-🧼 Clean, readable output formatting with colors and aligned columns—no extra dependencies like jq required.
-
-🚫 Does not require jq or any third-party tools (except kubectl).
-
----
-## 📦 Installation
-1. Download and copy the script(s) that you need to a directory in your `$PATH` (e.g., `/usr/local/bin/`).
-2. Make them executable with `chmod +x <path/to/script>`.
-3. 🏃🏽‍♂️💨
+```bash
+klog checkout -n dev --tail 50
+kdescribe -n dev checkout
+kscale get checkout -n dev
+kdel checkout -n dev --dry-run
 ```
-## Example installation
-sudo cp klog /usr/local/bin/
-sudo cp kdescribe /usr/local/bin/
-sudo cp kdel /usr/local/bin
-sudo chmod +x /usr/local/bin/klog /usr/local/bin/kdescribe /usr/local/bin/kdel <--- this will make the script executable
-```
-_Using `/usr/local/bin/` is easiest, as you will then be able to immediately run them without having to `source` your `.bashrc`_.
 
-## 🛠️ Usage
-```
-klog <pod-string>                     # searches in 'default' namespace
-kdescribe <pod-string>                # searhces in 'default' namespace
-klog -n <namespace> <pod-string>      # searches in the specified namespace
-kdescribe -n <namespace> <pod-string> # searches in the specified namespace
-etc...
-```
-*If multiple matches are found, you’ll be prompted to select the one you want.*
+Type the part you remember. If one name matches, kubem8 uses it. If several match, pick a number. Deletes and replica changes still need confirmation.
 
-### More Examples
+**Available now** · [Install the Bash scripts](#install) · [Read the changelog](CHANGELOG.md) · [Compare CLI builds](#cli-builds)
+
+| I want to… | Command | Default search |
+| --- | --- | --- |
+| [Read or follow logs](#read-the-logs) | `klog` | Pods |
+| [Find out why a workload is unhappy](#inspect-a-workload) | `kdescribe` | Pods and Deployments |
+| [See or change the replica count](#check-and-change-replicas) | `kscale` | Deployments and StatefulSets |
+| [Delete one resource](#delete-one-resource) | `kdel` | Pods |
+
+## Install
+
+You'll need Bash and a configured `kubectl`. No `jq`, Python, or extra packages for parsing logs. You can run these commands from a Zsh terminal too. Each script starts Bash itself.
+
+```bash
+git clone https://github.com/teezyyoxo/kubem8.git
+cd kubem8
+bash install.sh
+export PATH="$HOME/.local/bin:$PATH"   # if it's not already there
+klog --help
 ```
-ubuntu@host:~$ klog iam
+
+The installer puts all four commands in `~/.local/bin`. If you needed the `export` line, add it to your shell's startup file to keep it across sessions. The installer leaves your shell configuration alone.
+
+<details>
+<summary>Install one command, use a custom directory, or uninstall</summary>
+
+Each file in the repo root works on its own. For just `klog`, run the following from the checkout.
+
+```bash
+mkdir -p "$HOME/.local/bin"
+install -m 755 klog "$HOME/.local/bin/klog"
+```
+
+For all four commands in a custom location, pass the same directory for installation and removal.
+
+```bash
+bash install.sh --bin-dir "$HOME/bin"
+bash install.sh --bin-dir "$HOME/bin" --uninstall
+```
+
+For the default location, use `bash install.sh --uninstall`. The installer checks all four paths before making changes. If an existing copy differs, back it up and move it aside first. For an upgrade, uninstall from your original checkout before updating it, then install again.
+
+</details>
+
+## Your first lookup
+
+Check your context, then try a read-only command. Replace `dev` and `checkout` with a namespace and part of a name from your cluster.
+
+```bash
+kubectl config current-context
+klog -n dev checkout --tail 20
+```
+
+Here's an example session. The second pod has restarted six times, which makes it a good place to start looking.
+
+```text
 Multiple matches found:
-1) iama-pod-6fbd544566-h9bm9
-2) iama-pod-6fbd544566-vf2kg
-Select a pod number: 2
-Showing logs for: iama-pod-6fbd544566-vf2kg
-Namespace: default
-
-[2025-06-17T14:29:21.604Z] INFO - Starting application...
-   {"name":"pod","level":"INFO","msg":"Starting application...","time":"2025-06-17T14:29:21.604Z"}
-
-[2025-06-17T14:29:51.653Z] INFO - Fetching system token by refresh token
-   {"name":"pod","level":"INFO","msg":"Fetching system token by refresh token","time":"2025-06-17T14:29:51.653Z"}
-
-   MongoServerSelectionError: getaddrinfo ENOTFOUND some-dependency
-      at Timeout._onTimeout (...)
+  #  NAMESPACE        RESOURCE                             DETAILS
+  1  dev              pod/checkout-7d86b8c44c-qb7mj        2/2 ready  Running  restarts=0
+  2  dev              pod/checkout-7d86b8c44c-v9rxs        1/2 ready  CrashLoopBackOff  restarts=6
+Select a number: 2
+Showing logs for pod/checkout-7d86b8c44c-v9rxs in dev
+[2026-06-03T09:42:11Z] [ERROR] - Cannot connect to inventory:8080
 ```
-or...
-```
-# Describe deployment with 'web' in the name in namespace 'prod'
-kdescribe -n prod web
-# Delete pod with 'cache' in the name in namespace 'staging'
-kdel -n staging cache
-```
-or...
-```
-kscale get system-web-ui -n dev
-# => Deployment system-web-ui in namespace 'dev' has 1 replicas configured.
 
-kscale some-random-pod 2
-# =>  Please confirm the following change:
-      Resource:   system-web-ui [Deployment]
-      Namespace:  default
-      Current:    1 replica(s)
-      Requested:  0 replica(s)
+### How matching works
 
-      Proceed with scaling? [y/N]: y
-      Scaling system-web-ui to 0 replicas...
-      deployment.apps/system-web-ui scaled
+- **Names only.** Searches are literal and case-sensitive. `api.v2` matches a literal dot. `Running` won't match the status column.
+- **Namespace.** The default is always `default`, even if your current context specifies another namespace. Use `-n dev` or `--namespace dev` to change it.
+- **Resource type.** Use `-t` or `--type` to narrow the lookup. Short names like `po`, `deploy`, and `sts` work too.
+- **Exact names.** `--exact` uses a `metadata.name` field selector. A Pod and Deployment can share a name, so add `-t` if you know the kind.
+- **Prompts.** Omit the search term to be asked for it. A blank search stops the command. Options can go before or after the name.
+
+## Read the logs
+
+A container that just crashed may have nothing useful in its **current** logs. Ask for the previous instance, then follow the next attempt.
+
+```bash
+klog checkout -n dev -c app --previous
+klog checkout -n dev -c app --tail 50 -f
 ```
----
-## Notes
-- These scripts default to your current Kubernetes context and namespace and assume `kubectl` is installed, configured, and has access to your cluster
-- Supports **partial substring** matches for pod or deployment/statefulset names.
-- You may hardcode a namespace by modifying the `NAMESPACE_ARG` variable inside the scripts.
-- Works best with reasonably short and unique search strings to avoid large result sets.
 
-## Future Plans 💡
-- Package each script into one binary (i.e., kubem8) for easier application and deployment.
-- Prettier output
-- Potential rebuild with Python, to leverage and include jq for more efficient log parsing
+`-c` selects a container. `-p` is short for `--previous`. `-f` follows the stream until you press Ctrl+C. The default tail is 1,000 lines. Use `--tail -1` for all available lines.
 
-## Contributions
-Feel free to open issues or pull requests for improvements!
+```bash
+# Let kubectl choose a pod belonging to this Deployment.
+klog -t deployment checkout --exact -n dev
+
+# Keep every field for later analysis. The selection menu goes to stderr.
+klog checkout -n dev -c app --raw --tail 200 > checkout.log
+```
+
+The formatter recognizes flat JSON with string fields named `time`, `level`, and `msg` in any order. For example, this line
+
+```json
+{"time":"2026-06-03T09:42:11Z", "level":"WARN", "msg":"Retrying inventory", "attempt":2}
+```
+
+becomes
+
+```text
+[2026-06-03T09:42:11Z] [WARN] - Retrying inventory
+```
+
+Use `--raw` to retain extra fields such as `attempt`. Plain text, stack traces, nested JSON, and records the formatter can't recognize pass through as text. Formatting runs in Bash without starting an external process for each field.
+
+## Inspect a workload
+
+```bash
+# Show events, container state and probe failures for a specific pod.
+kdescribe -n dev -t pod v9rxs
+
+# Inspect the Deployment itself, including rollout conditions.
+kdescribe checkout -n dev --type deployment --exact
+
+# Forgot the namespace? Search across all of them.
+kdescribe -A -t statefulset redis
+
+# Other resource types work too.
+kdescribe -n dev -t service checkout
+```
+
+`kdescribe` passes the selected resource to `kubectl describe`. Both `kdescribe` and `klog` support `-A` / `--all-namespaces`. They use the namespace of the row you select. You can't combine `-A` with `-n`.
+
+## Check and change replicas
+
+```bash
+kscale get checkout -n dev
+# Deployment checkout in namespace 'dev' has 3 replicas configured.
+
+kscale checkout 5 -t deploy -n dev --dry-run
+```
+
+```text
+Context:    dev-cluster
+Namespace:  dev
+Resource:   deployment/checkout
+Details:    2/3 ready  updated=3  available=2
+Replicas:   3 -> 5
+Dry run. No changes sent.
+kubectl scale deployment checkout -n dev --context=dev-cluster --current-replicas=3 --replicas=5
+```
+
+Here, Kubernetes is configured for three replicas and only two are ready. `kscale get` reports the configured count from `.spec.replicas`.
+
+```bash
+kscale checkout 5 -t deploy -n dev   # Review the target and confirm with y.
+kscale -t sts redis -n dev          # Prompt for the desired count.
+```
+
+Scaling to zero asks twice. If the replica count changes while you're deciding, [`kubectl scale --current-replicas`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/) rejects the stale request. Run `kscale get` again before retrying.
+
+## Delete one resource
+
+```bash
+# Preview a single pod deletion.
+kdel -n dev v9rxs --dry-run
+
+# Repeat without --dry-run to get the confirmation prompt.
+kdel -n dev v9rxs
+```
+
+```text
+Context:    dev-cluster
+Namespace:  dev
+Resource:   pod/checkout-7d86b8c44c-v9rxs
+Details:    1/2 ready  CrashLoopBackOff  restarts=6
+Delete pod/checkout-7d86b8c44c-v9rxs? [y/N]: n
+Aborted.
+```
+
+**Check the kind before pressing `y`.** A controller may replace a deleted pod. `kdel -t deployment checkout` targets the Deployment itself. For cluster-scoped resources, the preview shows `(cluster)` in place of a namespace.
+
+For both `kdel` and `kscale`, `--dry-run` performs the lookup and prints the proposed command locally. It sends no delete or scale request and doesn't check write permissions. A real change uses the same context for lookup and execution. Press Enter to cancel at confirmation.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| No matches | Check `kubectl config current-context` and the namespace. Try `kdescribe -A -t pod NAME` if you have cluster-wide list access. |
+| `Forbidden` while looking up a resource | Discovery needs list access. Limit the query with `-t` if you can only list one kind. Try `kubectl auth can-i list pods -n dev`. |
+| Several containers in one pod | Pass `-c NAME` to `klog`. `kdescribe -t pod NAME` shows container names. |
+| Output needs to go into a script | Use `--exact` and `-t` for one target. Use `--raw` for original logs. `--no-color` or `NO_COLOR=1` disables colors. |
+| Need a flag reminder | All four commands support `-h` and `--help` without a cluster connection. |
+
+Invalid arguments return exit code `2`. No matches, invalid selections, and failed lookups return a nonzero status. Declining a confirmation is a normal exit (`0`). Failures from the final `kubectl` command propagate to the caller.
+
+## Working on kubem8
+
+Shared Bash lives in [lib/](lib/), with command-specific code in [commands/](commands/). Edit those files and regenerate the standalone scripts in the root. Include the regenerated files in your change so downloading a single command keeps working.
+
+```bash
+bash scripts/build.sh
+bash scripts/build.sh --check
+bash tests/run.sh         # Mock kubectl, including delete and scale
+bash tests/jsonpath.sh    # Local kubectl client and a disposable offline fixture
+shellcheck -x kdel kdescribe klog kscale install.sh scripts/build.sh tests/*.sh tests/mock.bash
+```
+
+The tests need no running cluster. [CI](.github/workflows/ci.yml) checks Bash syntax, generated files, ShellCheck, and command behavior. The offline test exercises [kubectl's JSONPath printer](https://kubernetes.io/docs/reference/kubectl/jsonpath/) with sample Pods, Deployments, and StatefulSets.
+
+## CLI builds
+
+**Bash is the only build available today.** A future Go or Python build would still run in your terminal. The goal is to keep commands like `klog checkout -n dev -f` working exactly as you type them today.
+
+| Build | Availability | How you'd install it | Best fit |
+| --- | --- | --- | --- |
+| Bash | Available now | Run `bash install.sh` or copy one command. Requires Bash and `kubectl`. | You want to read, edit, or share a script. |
+| Go | Proposed | Download a [compiled executable](https://go.dev/doc/tutorial/compile-install) for your OS and CPU. No Go installation needed. | You want a single file to distribute to workstations or CI runners. |
+| Python | Under consideration | Install a [Python CLI package](https://packaging.python.org/en/latest/guides/creating-command-line-tools/) with a tool like `pipx`. Requires a compatible Python interpreter. | Your team already manages Python tools or wants to extend the log formatter in Python. |
+
+**Zsh users** can run the Bash commands today. Native Zsh tab completion could work with any of these builds.
+
+For each release, check the [changelog](CHANGELOG.md) for the builds that shipped, installation requirements, and any differences in commands or flags. When preparing a release, use the [release notes template](.github/RELEASE_TEMPLATE.md) and update this table if availability changes.

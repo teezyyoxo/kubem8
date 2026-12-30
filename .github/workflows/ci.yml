@@ -1,0 +1,37 @@
+name: Bash checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: /bin/bash {0}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check Bash syntax and standalone scripts
+        run: |
+          set -e
+          for file in kdel kdescribe klog kscale install.sh scripts/*.sh commands/*.bash lib/*.bash tests/*.sh tests/*.bash; do
+            bash -n "$file"
+          done
+          bash scripts/build.sh --check
+      - name: ShellCheck
+        if: runner.os == 'Linux'
+        run: shellcheck -x kdel kdescribe klog kscale install.sh scripts/build.sh tests/*.sh tests/mock.bash
+      - name: Test commands against a mock kubectl
+        run: /bin/bash tests/run.sh
+      - name: Check JSONPath output offline
+        if: runner.os == 'Linux'
+        run: bash tests/jsonpath.sh

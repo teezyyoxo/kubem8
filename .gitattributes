@@ -1,0 +1,10 @@
+* text=auto
+*.sh text eol=lf
+*.bash text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+/kdel text eol=lf linguist-generated=true
+/kdescribe text eol=lf linguist-generated=true
+/klog text eol=lf linguist-generated=true
+/kscale text eol=lf linguist-generated=true
+/.gitattributes text eol=lf
