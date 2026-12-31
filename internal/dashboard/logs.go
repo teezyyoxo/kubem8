@@ -34,6 +34,7 @@ type logFrame struct {
 // The producer never waits for the renderer, even while the display is paused.
 type logFeed struct {
 	stop  context.CancelFunc
+	ready chan struct{}
 	mu    sync.Mutex
 	frame logFrame
 	dirty bool
@@ -41,7 +42,7 @@ type logFeed struct {
 
 func startFeed(parent context.Context, workers *sync.WaitGroup, target logTarget, follow logSource) *logFeed {
 	ctx, cancel := context.WithCancel(parent)
-	f := &logFeed{stop: cancel}
+	f := &logFeed{stop: cancel, ready: make(chan struct{})}
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
@@ -55,6 +56,10 @@ func (f *logFeed) append(line string) {
 	line = plain(line)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(f.frame.lines) == 0 && f.ready != nil {
+		// Give the initial tail a chance to arrive in one batch.
+		time.AfterFunc(50*time.Millisecond, func() { close(f.ready) })
+	}
 	// Drop old records in batches so a busy stream doesn't shift every line.
 	if len(f.frame.lines) == 2*logTail {
 		copy(f.frame.lines, f.frame.lines[logTail:])
@@ -69,6 +74,9 @@ func (f *logFeed) run(ctx context.Context, target logTarget, follow logSource) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.frame.finished = true
+	if len(f.frame.lines) == 0 && f.ready != nil {
+		close(f.ready)
+	}
 	if err != nil {
 		f.frame.failure = plain(err.Error())
 	}
@@ -121,9 +129,6 @@ func (w *lineWriter) flush() {
 }
 
 func (o options) follow(ctx context.Context, t logTarget, emit func(string)) error {
-	if o.demo {
-		return demoLogs(ctx, t, emit)
-	}
 	// Don't start an API request for every row crossed while holding an arrow.
 	select {
 	case <-time.After(150 * time.Millisecond):

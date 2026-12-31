@@ -1,29 +1,32 @@
 package dashboard
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
 )
 
 // Keep the demo independent of kubeconfig, kubectl and the network.
-func demoLogs(ctx context.Context, t logTarget, emit func(string)) error {
+func demoLogs(t logTarget, now time.Time, interval int) logFrame {
+	var frame logFrame
+	emit := func(line string) { frame.lines = append(frame.lines, line) }
 	if t.state == "Pending" {
 		emit("Waiting for a node assignment. No container logs yet.")
-		return nil
+		frame.finished = true
+		return frame
 	}
 	service, _, _ := strings.Cut(t.name, "-")
 	// Different replicas of a service should have different requests.
 	replica := int64(t.name[len(t.name)-1] - '0')
-	now := time.Now()
 	if t.state == "Completed" {
 		emit(now.Add(-time.Minute).Format("15:04:05") + "  INFO   Processing 120 queued jobs")
 		emit(now.Format("15:04:05") + "  INFO   Batch complete   processed=120   failed=0")
-		return nil
+		frame.finished = true
+		return frame
 	}
+	step := int64(max(1, interval))
 	line := func(at time.Time) {
-		n := at.Unix() + 127*replica
+		n := at.Unix()/step + 127*replica
 		ms := n*7%41 + 2
 		var message string
 		switch {
@@ -49,16 +52,7 @@ func demoLogs(ctx context.Context, t logTarget, emit func(string)) error {
 		emit(at.Format("15:04:05") + "  " + message)
 	}
 	for i := logTail - 1; i >= 0; i-- {
-		line(now.Add(-time.Duration(i) * time.Second))
+		line(now.Add(-time.Duration(i) * time.Duration(step) * time.Second))
 	}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case at := <-ticker.C:
-			line(at)
-		}
-	}
+	return frame
 }

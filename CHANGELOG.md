@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.2.0](https://github.com/teezyyoxo/kubem8/releases/tag/v0.2.0) — 2026-12-31
+
+### Builds
+
+| Build | Availability | Changes |
+| --- | --- | --- |
+| Go | [Linux, macOS and Windows](https://github.com/teezyyoxo/kubem8/releases/tag/v0.2.0) on x64 and ARM64 | Updated dashboard. Existing subcommands and shortcut names still work. |
+| Bash | [Standalone scripts](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-bash.tar.gz) | Unchanged. No upgrade needed for existing Bash installations. |
+| Python | Under consideration | No package published. |
+
+### Go dashboard
+
+- **Namespace discovery** — Press **N** to fetch namespaces from the pinned cluster, including empty namespaces. Cycle with the arrow keys or type a name. If listing is unavailable, manual entry and known names still work.
+- **Shared refresh rate** — Logs and pods update together every five seconds by default. Choose `--interval N` or use `-` and `+` while the dashboard is running.
+- **Layout** — Added a framed header, placement counts, an issue breakdown and blank lines separating the summary, logs, pods and controls. Short terminals retain a compact view.
+
+See the [updated screenshots and keyboard controls](https://github.com/teezyyoxo/kubem8/blob/v0.2.0/README.md#pod-dashboard). Both builds still support Zsh completion.
+
 ## [v0.1.0](https://github.com/teezyyoxo/kubem8/releases/tag/v0.1.0) — 2026-12-31
 
 ### Builds

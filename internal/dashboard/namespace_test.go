@@ -3,7 +3,12 @@ package dashboard
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,6 +67,7 @@ func TestNamespaceDuringPollAndLogs(t *testing.T) {
 	s.SetSize(100, 24)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
+	t.Setenv("PATH", t.TempDir()) // Never invoke a real cluster during the mock switch.
 	v := view{options: options{namespace: "slow", interval: 30, cluster: "test"}}
 	switchTo := func(name string) {
 		for _, r := range "n" + name {
@@ -104,7 +110,7 @@ func TestNamespaceDuringPollAndLogs(t *testing.T) {
 }
 
 func TestDemoNamespaceScope(t *testing.T) {
-	for ns, count := range map[string]int{"dev": 16, "staging": 12} {
+	for ns, count := range map[string]int{"dev": 16, "staging": 12, "testing": 0} {
 		rows := demoRows(ns, false)
 		if len(rows) != count {
 			t.Fatal(ns, len(rows))
@@ -114,5 +120,67 @@ func TestDemoNamespaceScope(t *testing.T) {
 				t.Fatal("wrong namespace", r)
 			}
 		}
+	}
+}
+
+func TestClusterNamespaceDiscovery(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell mock")
+	}
+	dir := t.TempDir()
+	script := `#!/bin/sh
+[ "$*" = 'get namespaces --context=pinned --request-timeout=5s -o jsonpath={.items[*].metadata.name}' ] || exit 1
+[ -z "$DENY_NS" ] || exit 1
+printf 'staging dev empty dev\n'
+`
+	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("DENY_NS", "")
+	v := view{options: options{namespace: "dev", cluster: "pinned", search: "api"}}
+	v.accept([]row{{namespace: "dev", name: "api"}}, nil)
+	v.namespaces = []string{"deleted"}
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	v.openNamespaces()
+	names, cancel := v.options.discoverNamespaces(context.Background(), &workers)
+	defer cancel()
+	for _, r := range "emp" {
+		v.namespaceKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+	}
+	v.acceptNamespaces(<-names)
+	if !slices.Equal(v.namespaces, []string{"*", "dev", "empty", "staging"}) || string(v.picker.input) != "emp" || v.picker.loading {
+		t.Fatal(v.namespaces, v.picker)
+	}
+	v.namespaceKey(tcell.NewEventKey(tcell.KeyDown, 0, 0))
+	if string(v.picker.input) != "empty" {
+		t.Fatal("missing namespace without matching pods")
+	}
+	v.namespaceKey(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
+	t.Setenv("DENY_NS", "1")
+	v.openNamespaces()
+	names, stop := v.options.discoverNamespaces(context.Background(), &workers)
+	defer stop()
+	v.acceptNamespaces(<-names)
+	if !v.picker.unavailable || !slices.Contains(v.namespaces, "staging") {
+		t.Fatal("denied lookup lost the fallback list")
+	}
+	for _, r := range "qa-1" {
+		v.namespaceKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+	}
+	if _, refresh := v.namespaceKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0)); !refresh || v.namespace != "qa-1" {
+		t.Fatal("denied namespace lookup blocked manual entry")
+	}
+}
+
+func TestNamespaceChoiceWindow(t *testing.T) {
+	v := view{options: options{all: true}}
+	v.openNamespaces()
+	v.acceptNamespaces([]string{"accounts", "admin", "analytics", "apps", "billing", "dev", "finance", "jobs", "qa", "staging", "tools"})
+	v.namespaceKey(tcell.NewEventKey(tcell.KeyUp, 0, 0))
+	label, input, _ := v.namespacePrompt(74)
+	if !strings.Contains(label, "[tools]") || !strings.Contains(input, "tools") {
+		t.Fatalf("selected namespace scrolled out of view: %q %q", label, input)
 	}
 }

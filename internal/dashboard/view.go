@@ -3,6 +3,7 @@ package dashboard
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ type view struct {
 	rows       []row
 	shown      []row
 	stats      string
+	placement  string
+	issues     string
 	updated    time.Time
 	failure    string
 	coreLine   string
@@ -37,7 +40,36 @@ func (v *view) accept(rows []row, err error) {
 	v.failure = ""
 	v.updated = time.Now()
 	v.rows = rows
+	v.placement, v.issues = podDetails(rows)
 	v.rebuild()
+}
+
+// Derive placement and error counts from the existing pod list. No extra
+// node or event permissions are required to render this part of the summary.
+func podDetails(rows []row) (string, string) {
+	nodes := make(map[string]bool)
+	reasons := make(map[string]int)
+	unscheduled := 0
+	for _, r := range rows {
+		if r.node == "" {
+			unscheduled++
+		} else {
+			nodes[r.node] = true
+		}
+		if !r.healthy && !r.done {
+			reasons[r.state]++
+		}
+	}
+	placement := fmt.Sprintf("%d assigned   %d unscheduled   %s", len(rows)-unscheduled, unscheduled, countLabel(len(nodes), "distinct node"))
+	if len(reasons) == 0 {
+		return placement, "None"
+	}
+	parts := make([]string, 0, len(reasons))
+	for reason, count := range reasons {
+		parts = append(parts, fmt.Sprintf("%d %s", count, plain(reason)))
+	}
+	sort.Strings(parts)
+	return placement, strings.Join(parts, "   ")
 }
 
 // Keep the selection on the same namespaced pod when a rollout changes
@@ -58,6 +90,13 @@ func (v *view) rebuild() {
 	v.container = 0
 }
 
+func countLabel(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}
+
 func (v view) summary() (string, []row) {
 	ready, done, restarts := 0, 0, 0
 	shown := make([]row, 0, len(v.rows))
@@ -72,8 +111,8 @@ func (v view) summary() (string, []row) {
 			shown = append(shown, r)
 		}
 	}
-	return fmt.Sprintf("%d pods   %d ready   %d completed   %d need attention   %d restarts",
-		len(v.rows), ready, done, len(v.rows)-ready-done, restarts), shown
+	return fmt.Sprintf("%s   %d ready   %d completed   %d need attention   %s",
+		countLabel(len(v.rows), "pod"), ready, done, len(v.rows)-ready-done, countLabel(restarts, "restart")), shown
 }
 
 func (v view) scope() string {
@@ -97,11 +136,16 @@ func (v view) scope() string {
 	return plain(s)
 }
 
-func (v view) title() string {
+func (v view) heading() string {
 	title := "KUBEM8  /  POD DASHBOARD"
 	if v.demo {
 		title += "  [DEMO]"
 	}
+	return title
+}
+
+func (v view) title() string {
+	title := v.heading()
 	if !v.updated.IsZero() {
 		title += "    " + v.updated.Format("15:04:05 MST")
 	}
@@ -307,24 +351,81 @@ func (v *view) draw(screen tcell.Screen) {
 		put(0, "Enlarge window (42x7) or Q to quit", bad)
 		return
 	}
-	put(0, bar(width, " "+v.title(), fmt.Sprintf("poll %ds ", v.interval)), accent.Bold(true))
-	put(1, " "+v.scope(), base)
-	if !v.updated.IsZero() {
-		put(2, " [PODS]   "+v.stats, muted)
+	panes := v.layout(height)
+	rate := fmt.Sprintf("Refresh %ds  [-/+] ", v.interval)
+	y := 0
+	if panes.framed {
+		border := "+" + strings.Repeat("-", width-2) + "+"
+		title := v.heading()
+		if !panes.detailed {
+			title = v.title()
+		}
+		put(0, border, muted)
+		if width < 60 {
+			title = "KUBEM8"
+			if v.demo {
+				title += "  [DEMO]"
+			}
+		}
+		put(1, "|"+bar(width-2, " "+runewidth.Truncate(title, width-6-len(rate), "..."), rate)+"|", accent.Bold(true))
+		put(2, border, muted)
+		y = 3
+	} else {
+		put(0, bar(width, " "+v.title(), rate), accent.Bold(true))
+		y = 1
+	}
+	status := func(label, value string, style tcell.Style) {
+		put(y, "              "+plain(value), base)
+		put(y, " ["+label+"]", style.Bold(true))
+		y++
+	}
+	if panes.detailed {
+		stamp := "Waiting for pod data..."
+		if !v.updated.IsZero() {
+			stamp = v.updated.Format("Mon Jan 02 15:04:05 MST")
+			if v.loading {
+				stamp += "   refreshing"
+			}
+		}
+		put(y, " "+stamp, base)
+		y++
+		status("CONTEXT", v.cluster, muted)
+		scope := v.namespace
+		if v.all {
+			scope = "* (all)"
+		}
+		if v.search != "" {
+			scope += "   Name: " + v.search
+		}
+		if v.problems {
+			scope += "   Problems only"
+		}
+		status("NAMESPACE", scope, muted)
+		status("PODS", v.stats, muted)
+		status("PLACEMENT", v.placement, muted)
+		issueStyle := bad
+		if v.issues == "None" {
+			issueStyle = good
+		}
+		status("ISSUES", v.issues, issueStyle)
+	} else {
+		put(y, " "+v.scope(), base)
+		put(y+1, " [PODS]   "+v.stats, muted)
+		y += 2
 	}
 	if v.failure != "" {
 		prefix := "Error: "
 		if !v.updated.IsZero() {
 			prefix = "STALE: "
 		}
-		put(3, " "+prefix+plain(v.failure), bad.Bold(true))
+		put(y, " "+prefix+plain(v.failure), bad.Bold(true))
 	} else if v.coreLine != "" {
-		put(3, " [CORE]   "+strings.TrimPrefix(v.coreLine, "Core: "), muted)
+		status("CORE", strings.TrimPrefix(v.coreLine, "Core: "), muted)
 	}
-	first, capacity := v.layout(height)
-	if first > 5 {
-		put(4, v.logHeader(width), header)
-		for i, line := range v.logRows(width-1, first-6) {
+	first, capacity := panes.firstPod, panes.capacity
+	if panes.logLines > 0 {
+		put(panes.logHeader, v.logHeader(width), header)
+		for i, line := range v.logRows(width-1, panes.logLines) {
 			style := base
 			switch {
 			case strings.Contains(line, "ERROR"), strings.Contains(line, "FATAL"), strings.HasPrefix(line, "Error:"):
@@ -332,7 +433,7 @@ func (v *view) draw(screen tcell.Screen) {
 			case strings.Contains(line, "WARN"):
 				style = bad
 			}
-			put(5+i, " "+line, style)
+			put(panes.logHeader+1+i, " "+line, style)
 		}
 	}
 

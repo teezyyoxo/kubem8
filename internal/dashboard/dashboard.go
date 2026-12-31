@@ -30,7 +30,7 @@ Monitor pods and follow the selected container's logs. NAME is a literal substri
   -n, --namespace NAME   Select a namespace (default: default)
   -A, --all-namespaces   Include every namespace
       --core             Also check nodes and kube-system pod readiness
-      --interval N       Seconds to wait after each poll (default: 5)
+      --interval N       Seconds between pod and log refreshes (default: 5)
       --pages            Start in page mode
       --problems         Show only pods needing attention
       --no-logs          Start with just the pod table
@@ -39,7 +39,8 @@ Monitor pods and follow the selected container's logs. NAME is a literal substri
       --no-color         Disable color
 
 Q quit   R refresh   P toggle pages   U toggle problems
-N namespace   Type a name or * for all, or cycle known names with Up/Down
+-/+ decrease/increase the shared refresh interval by one second
+N namespace   Type a name or * for all, or cycle cluster namespaces with Up/Down
 Up/Down or click select   [/] or PgUp/PgDn page   Home/End jump
 L toggle logs   C next container   Space pause/resume display`
 
@@ -163,12 +164,12 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(opti
 	}
 	var done <-chan result
 	var stopPoll context.CancelFunc
+	var names <-chan []string
+	var stopNames context.CancelFunc
 	var workers sync.WaitGroup
 	var active logTarget
 	var feed *logFeed
-	// Coalesce log bursts into at most ten repaints per second.
-	frames := time.NewTicker(100 * time.Millisecond)
-	defer frames.Stop()
+	var initialLogs <-chan struct{}
 	defer func() {
 		cancel()
 		workers.Wait()
@@ -202,30 +203,44 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(opti
 	v.draw(screen)
 	for {
 		retry := false
+		showLogs := false
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-frames.C:
-			if feed == nil || v.paused || !feed.read(&v.logs) {
-				continue
-			}
+		case <-initialLogs:
+			initialLogs = nil
+			showLogs = true
+		case list := <-names:
+			v.acceptNamespaces(list)
+			names, stopNames = nil, nil
 		case e, ok := <-events:
 			if !ok {
 				return nil
 			}
 			_, height := screen.Size()
+			wasOpen, wasPaused := v.picker != nil, v.paused
+			oldInterval := v.interval
 			quit, refresh := v.navigate(e, height)
 			if quit {
 				return nil
 			}
+			if !wasOpen && v.picker != nil && v.picker.loading {
+				names, stopNames = v.options.discoverNamespaces(ctx, &workers)
+			} else if v.picker == nil && stopNames != nil {
+				stopNames()
+				names, stopNames = nil, nil
+			}
+			showLogs = wasPaused && !v.paused
 			retry = refresh && v.logs.finished
-			if refresh && !v.loading {
+			if (refresh || oldInterval != v.interval) && !v.loading {
 				next = nil
 				start()
 			}
 		case sample := <-done:
 			v.accept(sample.rows, sample.err)
 			v.coreLine = sample.coreLine
+			initialLogs = nil
+			showLogs = true
 			next = time.After(time.Duration(v.interval) * time.Second)
 		case <-next:
 			next = nil
@@ -235,13 +250,25 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(opti
 		if retry || target != active {
 			if feed != nil {
 				feed.stop()
-				feed = nil
+				feed, initialLogs = nil, nil
 			}
 			active, v.logs, v.paused = target, logFrame{}, false
-			if target.name != "" {
+			showLogs = true
+			if target.name != "" && !v.demo {
 				// Each selection owns its buffer. Late lines from a canceled
 				// process can never appear under a different pod's name.
 				feed = startFeed(ctx, &workers, target, follow)
+				initialLogs = feed.ready
+				showLogs = false
+			}
+		}
+		// Keep reading kubectl continuously, but publish new records in the
+		// same frame as the pod poll. Selection and resume are immediate.
+		if showLogs && !v.paused && target.name != "" {
+			if v.demo {
+				v.logs = demoLogs(target, v.updated, v.interval)
+			} else if feed != nil && feed.read(&v.logs) {
+				initialLogs = nil
 			}
 		}
 		v.draw(screen)

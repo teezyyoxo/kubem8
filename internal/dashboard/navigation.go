@@ -6,16 +6,43 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-// The first four lines are the dashboard summary. Reserve a header for each
-// visible pane and one line for controls. Compact terminals keep the table.
-func (v *view) layout(height int) (firstPod, capacity int) {
-	firstPod = 5
-	if !v.noLogs && height >= 15 {
-		available := height - 7
-		// Give spare space back to the log pane for short, filtered lists.
-		firstPod += 1 + min(logTail, max(available*2/5, available-max(4, len(v.shown))))
+// Rendering, keyboard navigation and mouse selection share the same rows.
+type paneLayout struct {
+	framed, detailed    bool
+	logHeader, logLines int
+	firstPod, capacity  int
+}
+
+func (v *view) layout(height int) paneLayout {
+	panes := paneLayout{framed: height >= 19, detailed: height >= 24}
+	// Leave one line after the summary, including optional core/error output.
+	top := 4
+	if panes.framed {
+		top += 2
 	}
-	return firstPod, max(1, height-firstPod-1)
+	if panes.detailed {
+		top += 4
+	}
+	if height >= 8 && (v.core || v.coreLine != "" || v.failure != "") {
+		top++
+	}
+	bottom := height - 1
+	if v.picker != nil {
+		bottom -= 2
+	}
+	if height >= 18 {
+		bottom-- // Separate the last pod from the controls.
+	}
+	panes.firstPod = top + 1
+	if !v.noLogs && height >= 15 && len(v.shown) > 0 {
+		// Reserve a log header and a blank line before the pod header.
+		available := bottom - panes.firstPod - 2
+		panes.logHeader = top
+		panes.logLines = min(logTail, max(available*2/5, available-max(4, len(v.shown))))
+		panes.firstPod += 2 + panes.logLines
+	}
+	panes.capacity = max(1, bottom-panes.firstPod)
+	return panes
 }
 
 func (v *view) current() row {
@@ -26,8 +53,7 @@ func (v *view) current() row {
 }
 
 func (v *view) target(width, height int) logTarget {
-	first, _ := v.layout(height)
-	if width < 42 || first == 5 || len(v.shown) == 0 {
+	if width < 42 || v.layout(height).logLines == 0 || len(v.shown) == 0 {
 		return logTarget{}
 	}
 	r := v.current()
@@ -54,7 +80,8 @@ func (v *view) navigate(event tcell.Event, height int) (quit, refresh bool) {
 		}
 		return false, false
 	}
-	first, size := v.layout(height)
+	panes := v.layout(height)
+	first, size := panes.firstPod, panes.capacity
 	step := 1
 	if v.pages {
 		step = size
@@ -96,6 +123,10 @@ func (v *view) navigate(event tcell.Event, height int) (quit, refresh bool) {
 				return true, false
 			case 'r':
 				return false, true
+			case '-', '_':
+				v.interval = max(1, v.interval-1)
+			case '+', '=':
+				v.interval = min(86400, v.interval+1)
 			case 'n':
 				v.openNamespaces()
 			case 'k':
@@ -119,11 +150,11 @@ func (v *view) navigate(event tcell.Event, height int) (quit, refresh bool) {
 			case 'l':
 				v.noLogs = !v.noLogs
 			case 'c':
-				if n := len(v.current().containers); first > 5 && n > 1 {
+				if n := len(v.current().containers); panes.logLines > 0 && n > 1 {
 					v.container = (v.container + 1) % n
 				}
 			case ' ':
-				if first > 5 && len(v.shown) > 0 && !v.logs.finished {
+				if panes.logLines > 0 && len(v.shown) > 0 && !v.logs.finished {
 					v.paused = !v.paused
 				}
 			}

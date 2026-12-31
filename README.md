@@ -44,28 +44,28 @@ A Python version is under consideration. This release ships Go and Bash.
 
 ### Download the Go binary
 
-Pick a [v0.1.0 release](https://github.com/teezyyoxo/kubem8/releases/tag/v0.1.0) archive for your OS and CPU. On Linux or macOS, run `uname -m`. Choose x64 for `x86_64` and ARM64 for `aarch64` or `arm64`. On Windows, check **Settings → System → About → System type**.
+Pick a [v0.2.0 release](https://github.com/teezyyoxo/kubem8/releases/tag/v0.2.0) archive for your OS and CPU. On Linux or macOS, run `uname -m`. Choose x64 for `x86_64` and ARM64 for `aarch64` or `arm64`. On Windows, check **Settings → System → About → System type**.
 
 | Platform | x64 (Intel or AMD) | ARM64 |
 | --- | --- | --- |
-| Linux | [linux-amd64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-linux-amd64.tar.gz) | [linux-arm64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-linux-arm64.tar.gz) |
-| macOS | [macos-amd64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-macos-amd64.tar.gz) | [macos-arm64.tar.gz (Apple silicon)](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-macos-arm64.tar.gz) |
-| Windows | [windows-amd64.zip](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-windows-amd64.zip) | [windows-arm64.zip](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-windows-arm64.zip) |
+| Linux | [linux-amd64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-linux-amd64.tar.gz) | [linux-arm64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-linux-arm64.tar.gz) |
+| macOS | [macos-amd64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-macos-amd64.tar.gz) | [macos-arm64.tar.gz (Apple silicon)](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-macos-arm64.tar.gz) |
+| Windows | [windows-amd64.zip](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-windows-amd64.zip) | [windows-arm64.zip](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-windows-arm64.zip) |
 
-Prefer shell scripts? Download the [Bash archive](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-bash.tar.gz) and follow the [Bash instructions](#lightweight-bash-scripts).
+Prefer shell scripts? Download the [Bash archive](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-bash.tar.gz) and follow the [Bash instructions](#lightweight-bash-scripts).
 
 <details>
 <summary>Check the download before extracting it</summary>
 
-Compare the SHA-256 hash of your archive with the matching filename in [SHA256SUMS](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/SHA256SUMS). Substitute the file you downloaded.
+Compare the SHA-256 hash of your archive with the matching filename in [SHA256SUMS](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/SHA256SUMS). Substitute the file you downloaded.
 
 ```bash
-sha256sum kubem8-v0.1.0-linux-amd64.tar.gz       # Linux
-shasum -a 256 kubem8-v0.1.0-macos-arm64.tar.gz   # macOS
+sha256sum kubem8-v0.2.0-linux-amd64.tar.gz       # Linux
+shasum -a 256 kubem8-v0.2.0-macos-arm64.tar.gz   # macOS
 ```
 
 ```powershell
-Get-FileHash .\kubem8-v0.1.0-windows-amd64.zip -Algorithm SHA256
+Get-FileHash .\kubem8-v0.2.0-windows-amd64.zip -Algorithm SHA256
 ```
 
 </details>
@@ -73,7 +73,7 @@ Get-FileHash .\kubem8-v0.1.0-windows-amd64.zip -Algorithm SHA256
 **Linux and macOS** — From your downloads directory, replace the example package name with yours. Run the demo before installing anything.
 
 ```bash
-package=kubem8-v0.1.0-linux-amd64
+package=kubem8-v0.2.0-linux-amd64
 tar -xzf "$package.tar.gz"
 cd "$package"
 ./kubem8 dashboard --demo --core -A
@@ -84,7 +84,7 @@ Press **Q** to quit. Run `bash install.sh --go ./kubem8` to install the binary a
 **Windows** — From your downloads directory in PowerShell, use `arm64` in place of `amd64` for Windows on Arm.
 
 ```powershell
-$package = 'kubem8-v0.1.0-windows-amd64'
+$package = 'kubem8-v0.2.0-windows-amd64'
 Expand-Archive -LiteralPath "$package.zip" -DestinationPath .
 Set-Location -LiteralPath $package
 .\kubem8.exe dashboard --demo --core -A
@@ -135,11 +135,11 @@ You can skip the copies if you only use `kubem8 logs`, `kubem8 describe`, `kubem
 
 ### Lightweight Bash scripts
 
-Download [kubem8-v0.1.0-bash.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-bash.tar.gz). If you're already in a repository checkout, skip the first two commands.
+Download [kubem8-v0.2.0-bash.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.2.0/kubem8-v0.2.0-bash.tar.gz). If you're already in a repository checkout, skip the first two commands.
 
 ```bash
-tar -xzf kubem8-v0.1.0-bash.tar.gz
-cd kubem8-v0.1.0-bash
+tar -xzf kubem8-v0.2.0-bash.tar.gz
+cd kubem8-v0.2.0-bash
 bash install.sh
 export PATH="$HOME/.local/bin:$PATH"   # if it's not already there
 klog --help
@@ -206,6 +206,8 @@ kubem8 dashboard --demo --core -A
 
 The demo starts on a catalog pod. Press **C** to switch from application logs to its proxy, then **Space** to pause the display. Press **Space** again to jump to the latest output.
 
+The header shows the last poll time, context and namespace. **PLACEMENT** counts assigned and unscheduled pods and the nodes hosting them. **ISSUES** groups pods needing attention by state. The summary uses the pods matching your search, even with the problems filter on. Smaller terminals show a compact summary.
+
 [![Live catalog logs above the selected pod in a demo with 28 pods across dev and staging](docs/assets/dashboard.png)](docs/assets/dashboard.png)
 
 Press **U** to isolate the two problem pods. Select the checkout pod with six restarts and look for the database timeout above it. Move down to inventory to see why it has no logs yet. The totals still cover all 28 pods. Press **U** again to bring back the full list.
@@ -214,22 +216,26 @@ Press **U** to isolate the two problem pods. Select the checkout pod with six re
 
 ### Switch namespaces without restarting
 
-Press **N**, type `staging`, then press **Enter**. In the demo the total drops from 28 pods to 12, and the problems filter stays on. Press **N** again and use **↑** or **↓** to cycle through known names. Enter `*` for all namespaces or press **Esc** to cancel. **Ctrl+U** clears the input.
+Press **N**, type `staging`, then press **Enter**. In the demo the total drops from 28 pods to 12, and the problems filter stays on. Press **N** again and use **↑** or **↓** to cycle through namespaces. Enter `*` for all namespaces or press **Esc** to cancel. **Ctrl+U** clears the input.
 
-[![Namespace picker with staging entered and dev, staging and all namespaces available](docs/assets/dashboard-namespace.png)](docs/assets/dashboard-namespace.png)
+[![Namespace picker with staging entered alongside dev and the empty testing namespace](docs/assets/dashboard-namespace.png)](docs/assets/dashboard-namespace.png)
 
-The picker remembers namespaces you visited or saw in the pod list. You can also type a name that isn't listed. Switching refreshes the pod table and stops the previous log stream. It keeps your filters and context, never edits kubeconfig, and doesn't request a list of namespaces. Choosing `*` requires permission to list pods across namespaces.
+Each time you press **N** on a live cluster, kubem8 requests the namespace list from the pinned context, including namespaces with no matching pods. Try `testing` in the offline demo to see an empty namespace. You can type while the list loads. If the request times out or your account can't list namespaces, the picker keeps known names and manual entry available.
+
+Switching stops the previous log stream, refreshes the pod table and keeps your filters. It never edits kubeconfig. Choosing `*` requires permission to list pods across namespaces.
 
 ### Monitor a live cluster
 
 ```bash
-kubem8 dashboard checkout -n dev --interval 2   # Watch names containing checkout.
+kubem8 dashboard checkout -n dev --interval 2   # Refresh pods and logs every two seconds.
 kubem8 dash -A --problems --pages               # Triage across namespaces.
 kubem8 dash -n dev --no-logs                    # Start with just the pod table.
 kubem8 dash -n dev --once > pods.txt            # Capture a snapshot for handoff.
 ```
 
 The dashboard requests the last 100 lines from the selected pod's first application container and follows new output with `kubectl logs --follow`. Switching pods or containers stops the previous stream. The pod table still works if you lack permission to read `pods/log`. Use `--no-logs` to skip log requests at startup.
+
+**Shared refresh rate** — The dashboard collects logs continuously and displays the latest lines with each pod refresh. The default is five seconds. Set `--interval N` at startup or press `-` or `+` to adjust it by one second (1–86,400 seconds). Switching pods shows the initial log tail immediately. Press **R** to refresh both panes now.
 
 | Key | Action |
 | --- | --- |
@@ -240,13 +246,14 @@ The dashboard requests the last 100 lines from the selected pod's first applicat
 | `C` | Cycle through application and init containers |
 | Space | Pause the log display or catch up to the live stream |
 | `L` | Hide and stop logs, or show and reconnect them |
-| `R` | Refresh pods and retry a failed or ended stream |
+| `R` | Refresh pods and logs, retrying a failed or ended stream |
+| `-` / `+` | Decrease or increase the shared refresh interval by one second |
 | `U` | Toggle between all matches and pods needing attention |
 | `P` | Switch between continuous scrolling and pages |
 | `[` / `]` or Page Up / Page Down | Move one screen |
 | Home / End | Jump to the first or last screen |
 
-The dashboard pins the current context at startup and lists pods in `default` unless you pass `-n` or `-A`. It waits five seconds after each poll by default. A failed refresh leaves the last good snapshot visible with a `STALE` warning. Terminals under 15 rows tall show just the table. Redirecting output, `--plain`, or `--once` produces one text snapshot without requesting logs.
+The dashboard pins the current context at startup and lists pods in `default` unless you pass `-n` or `-A`. A failed refresh leaves the last good snapshot visible with a `STALE` warning. Terminals under 15 rows tall show just the table. Redirecting output, `--plain`, or `--once` produces one text snapshot without requesting logs.
 
 The `READY` column counts ready application containers. The summary also checks the pod's Ready condition and counts completed jobs separately. Restart totals include init containers. Add `--core` to check nodes and `kube-system` pods. If your permissions don't cover those extra reads, the main pod list still works.
 

@@ -1,9 +1,13 @@
 package dashboard
 
 import (
+	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
@@ -11,15 +15,37 @@ import (
 )
 
 type namespacePicker struct {
-	input   []rune
-	index   int
-	invalid bool
+	input       []rune
+	index       int
+	invalid     bool
+	loading     bool
+	unavailable bool
 }
 
 var namespaceName = regexp.MustCompile("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 
-// Offer names already seen in this session. A user with access to a single
-// namespace should never need cluster-wide namespace list permissions.
+// Each opening owns a single result channel. Closing the picker discards
+// late responses without delaying typing, pod refreshes, or log streaming.
+func (o options) discoverNamespaces(parent context.Context, workers *sync.WaitGroup) (<-chan []string, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	result := make(chan []string, 1)
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		defer cancel()
+		out, err := kubectl(ctx, "get", "namespaces", "--context="+o.cluster,
+			"--request-timeout=5s", "-o", "jsonpath={.items[*].metadata.name}")
+		if err != nil {
+			result <- nil
+			return
+		}
+		result <- strings.Fields(string(out))
+	}()
+	return result, cancel
+}
+
+// The last list and observed pods remain usable while loading or if RBAC
+// prevents listing namespaces. Manual input never depends on discovery.
 func (v *view) openNamespaces() {
 	current := v.namespace
 	if v.all {
@@ -27,14 +53,42 @@ func (v *view) openNamespaces() {
 	}
 	names := append(v.namespaces, "*", current)
 	if v.demo {
-		names = append(names, "dev", "staging")
+		names = append(names, "dev", "staging", "testing")
 	}
 	for _, r := range v.rows {
 		names = append(names, r.namespace)
 	}
 	slices.Sort(names)
 	v.namespaces = slices.Compact(names)
-	v.picker = &namespacePicker{index: slices.Index(v.namespaces, current)}
+	v.picker = &namespacePicker{index: slices.Index(v.namespaces, current), loading: !v.demo}
+}
+
+func (v *view) acceptNamespaces(names []string) {
+	p := v.picker
+	p.loading = false
+	choices := []string{"*"}
+	for _, name := range names {
+		if len(name) <= 63 && namespaceName.MatchString(name) {
+			choices = append(choices, name)
+		}
+	}
+	if len(choices) == 1 {
+		p.unavailable = true
+		return
+	}
+	// Keep the keyboard position and any partially typed name intact.
+	selected := v.namespaces[p.index]
+	slices.Sort(choices)
+	v.namespaces = slices.Compact(choices)
+	p.index = max(0, slices.Index(v.namespaces, selected))
+	v.matchNamespace()
+}
+
+func (v *view) matchNamespace() {
+	p := v.picker
+	if i, found := slices.BinarySearch(v.namespaces, string(p.input)); found {
+		p.index = i
+	}
 }
 
 func (v *view) namespaceKey(e *tcell.EventKey) (quit, refresh bool) {
@@ -83,14 +137,39 @@ func (v *view) namespaceKey(e *tcell.EventKey) (quit, refresh bool) {
 		*v = view{options: scope, namespaces: v.namespaces}
 		return false, true
 	}
+	if v.picker != nil {
+		v.matchNamespace()
+	}
 	return false, false
 }
 
 func (v *view) namespacePrompt(width int) (label, input, help string) {
-	names := v.namespaces[:min(6, len(v.namespaces))]
-	label = " NAMESPACE    Known: " + strings.Join(names, "  ")
-	if len(names) < len(v.namespaces) {
-		label += "  ..."
+	p := v.picker
+	status := fmt.Sprintf("%d available", len(v.namespaces)-1)
+	if p.loading {
+		status = "Loading..."
+	} else if p.unavailable {
+		status = "List unavailable, using known names"
+	}
+	label = " NAMESPACE    " + status + "    "
+	// Scroll the choices as the user cycles beyond the first screenful.
+	start := max(0, p.index-2)
+	for start < p.index && len(label)+len(strings.Join(v.namespaces[start:p.index+1], "  "))+6 > width {
+		start++
+	}
+	if start > 0 {
+		label += "...  "
+	}
+	for i := start; i < len(v.namespaces); i++ {
+		name := v.namespaces[i]
+		if i == p.index && (len(p.input) == 0 || string(p.input) == name) {
+			name = "[" + name + "]"
+		}
+		if i > p.index && len(label)+len(name) > width-4 {
+			label += "..."
+			break
+		}
+		label += name + "  "
 	}
 	value := plain(string(v.picker.input))
 	for runewidth.StringWidth(value) > width-5 {

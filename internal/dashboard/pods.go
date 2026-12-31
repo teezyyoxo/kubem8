@@ -221,6 +221,9 @@ func (o options) filter(rows []row) []row {
 }
 
 func demoRows(namespace string, all bool) []row {
+	if !all && namespace == "testing" {
+		return nil // Demonstrate a discoverable namespace with no pods.
+	}
 	var rows []row
 	for i, name := range []string{"catalog", "checkout", "delivery", "inventory", "payments", "search", "worker"} {
 		ns := namespace

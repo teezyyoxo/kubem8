@@ -22,7 +22,7 @@ func TestLogSelection(t *testing.T) {
 	b := row{namespace: "test", name: "api", uid: "b", containers: []string{"web", "init"}}
 	v.accept([]row{a, b}, nil)
 	key := func(r rune) { v.navigate(tcell.NewEventKey(tcell.KeyRune, r, 0), 24) }
-	first, _ := v.layout(24)
+	first := v.layout(24).firstPod
 	v.navigate(tcell.NewEventMouse(5, first+1, tcell.Button1, 0), 24)
 	key('c')
 	target := v.target(s.Size())
@@ -90,7 +90,7 @@ func TestWatchCancelsOldLogs(t *testing.T) {
 	s.SetSize(100, 24)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	v := view{options: options{interval: 5, demo: true}}
+	v := view{options: options{interval: 5}}
 	poll := func(options, context.Context) ([]row, error) {
 		return []row{{name: "first"}, {name: "second"}}, nil
 	}
