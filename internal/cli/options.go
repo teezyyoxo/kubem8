@@ -13,10 +13,12 @@ const overview = `Usage: kubem8 COMMAND [OPTIONS]
   describe    kdescribe   Inspect a resource
   delete      kdel        Preview or confirm deletion
   scale       kscale      Check or change replicas
+  dashboard   dash        Monitor pods in a read-only terminal dashboard
   completion zsh          Print the Zsh completion file
 
 Examples:
   kubem8 logs checkout -n dev --tail 50 -f
+  kubem8 dashboard --demo
   kubem8 scale get checkout -n dev
   kubem8 delete cache -n dev --dry-run
 

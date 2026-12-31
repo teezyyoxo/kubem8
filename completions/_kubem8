@@ -8,7 +8,7 @@ local -a flags kinds defaults values scope
 
 if [[ $tool == kubem8 ]]; then
   if (( CURRENT == 2 )); then
-    compadd -- logs describe delete scale completion help --help
+    compadd -- logs describe delete scale dashboard completion help --help
     return
   fi
   tool=$words[2]
@@ -17,6 +17,7 @@ fi
 
 case $tool in
   completion) (( CURRENT == 3 )) && compadd -- zsh; return ;;
+  dashboard|dash) tool=dashboard; defaults=(pod) ;;
   logs|klog) tool=klog; defaults=(pod); kinds=(pod deployment statefulset) ;;
   describe|kdescribe) tool=kdescribe; defaults=(pod deployment) ;;
   delete|kdel) tool=kdel; defaults=(pod) ;;
@@ -41,7 +42,8 @@ for ((i=start; i<CURRENT; ++i)); do
   if (( options )); then
     case $arg in
       --) options=0; continue ;;
-      -n|--namespace|-t|--type|-c|--container|--tail) pending=$arg; continue ;;
+      -n|--namespace|-t|--type|-c|--container|--tail|--interval) pending=$arg; continue ;;
+      --demo) live=0; continue ;;
       --namespace=*) ns=${arg#*=}; named=1; continue ;;
       --type=*) kind=${arg#*=}; continue ;;
       -A|--all-namespaces) all=1; continue ;;
@@ -68,6 +70,7 @@ local -a matches
 case $pending in
   -t|--type) compadd -- $kinds; return ;;
   --tail) compadd -- 20 50 100 500 1000 -1; return ;;
+  --interval) compadd -- 1 2 5 10 30 60; return ;;
   -n|--namespace)
     values=(default)
     if (( live )); then
@@ -85,9 +88,14 @@ case $pending in
     fi ;;
   '')
     if (( options )); then
-      flags=(-h --help -t --type --exact --no-color)
+      flags=(-h --help --no-color)
+      if [[ $tool == dashboard ]]; then
+        flags+=(--interval --pages --problems --once --plain --demo --core)
+      else
+        flags+=(-t --type --exact)
+      fi
       (( all || named )) || flags+=(-n --namespace)
-      if [[ $tool == klog || $tool == kdescribe ]]; then
+      if [[ $tool == klog || $tool == kdescribe || $tool == dashboard ]]; then
         (( named || all )) || flags+=(-A --all-namespaces)
       elif (( ! get )); then
         flags+=(--dry-run)

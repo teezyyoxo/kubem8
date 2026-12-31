@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/teezyyoxo/kubem8/internal/dashboard"
 )
 
 type app struct {
@@ -24,10 +26,16 @@ type app struct {
 func Run(argv []string, completion string) int {
 	name := strings.TrimSuffix(strings.ToLower(filepath.Base(argv[0])), ".exe")
 	tool, args := name, argv[1:]
+	if name == "kubedash" || name == "kd" {
+		return dashboard.Run(args)
+	}
 	if _, alias := help[tool]; !alias {
 		if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 			fmt.Println(overview)
 			return 0
+		}
+		if args[0] == "dashboard" || args[0] == "dash" {
+			return dashboard.Run(args[1:])
 		}
 		if args[0] == "completion" {
 			if len(args) != 2 || args[1] != "zsh" {

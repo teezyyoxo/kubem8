@@ -3,6 +3,7 @@
 *.bash text eol=lf
 *.go text eol=lf
 go.mod text eol=lf
+go.sum text eol=lf
 *.zsh text eol=lf
 /completions/_kubem8 text eol=lf
 /.gitignore text eol=lf

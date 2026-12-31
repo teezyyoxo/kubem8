@@ -224,6 +224,30 @@ if [[ $build == Go ]]; then
     no_change
     run 0 '' kubem8 klog worker --raw
     equal "$out" "$LOG_DATA"
+    run 0 '' kubem8 dashboard --demo --problems
+    has "$out" 'CrashLoopBackOff'
+    lacks "$out" 'catalog-'
+    equal "$calls" ''
+    run 0 '' kubem8 dashboard web --once -n dev
+    has "$out" 'web-1'
+    has "$out" '1 ready'
+    has "$out" '3 restarts'
+    equal "$calls" $'config current-context\nget pods --context=test-context --request-timeout=10s -o json -n dev'
+    run 0 '' kubem8 dash --plain -A
+    has "$out" 'dev/web-1'
+    has "$calls" '--all-namespaces'
+    no_change
+    run 0 '' kubem8 dashboard --core --once -n dev
+    has "$out" '1/2 nodes ready   2/3 kube-system pods ready or completed'
+    has "$calls" 'get nodes,pods --context=test-context'
+    FAIL_ON=get/nodes,pods run 0 '' kubem8 dashboard --core --once -n dev
+    has "$out" 'Core unavailable'
+    has "$out" 'web-1'
+    FAIL_ON=get/pods run 1 '' kubem8 dashboard --once
+    has "$err" 'mock: cannot get pods'
+    no_change
+    run 2 '' kubem8 dashboard -A -n dev
+    equal "$calls" ''
     # Neither installer may take over shortcuts belonging to the other build.
     if "$BASH" install.sh --bin-dir "$bin" > /dev/null 2>&1; then
         fail_test 'Bash installer replaced Go links'

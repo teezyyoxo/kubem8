@@ -27,7 +27,7 @@ jobs:
       - name: Build and check Go
         run: |
           set -e
-          test -z "$(gofmt -l main.go internal/cli)"
+          test -z "$(gofmt -l main.go internal)"
           go vet ./...
           go test ./...
           go build -trimpath -o bin/kubem8 .

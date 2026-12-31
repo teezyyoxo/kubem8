@@ -10,6 +10,14 @@ kubectl() {
     case $1 in
         config) printf 'test-context\n' ;;
         get)
+            if [[ $kind == nodes,pods && $* == *' -n kube-system '* ]]; then
+                printf '%s\n' 'Node||True|' 'Node||False|' 'Pod|Running|True|' 'Pod|Succeeded||' 'Pod|Pending||'
+                return
+            fi
+            if [[ $kind == pods && $* == *' -o json '* ]]; then
+                printf '%s\n' '{"items":[{"metadata":{"name":"web-1","namespace":"dev"},"spec":{"nodeName":"node-a","containers":[{"name":"api"}]},"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"api","ready":true,"restartCount":3}]}}]}'
+                return
+            fi
             [[ $* == *'jsonpath={range .items[*]}'* && $* == *'{.metadata.name}'* && $* == *'{end}' ]] ||
                 { echo 'Expected a JSONPath list request' >&2; return 8; }
             shift 2

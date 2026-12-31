@@ -7,6 +7,7 @@ kubem8 logs checkout -n dev --tail 50
 kubem8 describe checkout -n dev
 kubem8 scale get checkout -n dev
 kubem8 delete checkout -n dev --dry-run
+kubem8 dashboard -n dev
 ```
 
 Type the part you remember. If one name matches, kubem8 uses it. If several match, pick a number. Deletes and replica changes still need confirmation.
@@ -19,6 +20,7 @@ Type the part you remember. If one name matches, kubem8 uses it. If several matc
 | [Find out why a workload is unhappy](#inspect-a-workload) | `kubem8 describe` | `kdescribe` | Pods and Deployments |
 | [See or change the replica count](#check-and-change-replicas) | `kubem8 scale` | `kscale` | Deployments and StatefulSets |
 | [Delete one resource](#delete-one-resource) | `kubem8 delete` | `kdel` | Pods |
+| [Watch pod readiness](#pod-dashboard) | `kubem8 dashboard` | `kubem8 dash` (Go only) | Pods |
 
 [Compare builds](#cli-builds) · [Install](#install) · [Enable Zsh completion](#zsh-completion) · [Changelog](CHANGELOG.md)
 
@@ -28,7 +30,7 @@ Both builds use the `kubectl` on your `PATH` and your existing Kubernetes config
 
 | Build | What you get | What you need |
 | --- | --- | --- |
-| [Go](#go-on-linux-and-macos) | One native executable, unified subcommands, optional shortcuts, embedded Zsh completion | Go 1.22+ to compile. Only `kubectl` at runtime. |
+| [Go](#go-on-linux-and-macos) | One native executable, live pod dashboard, unified subcommands, optional shortcuts, embedded Zsh completion | Go 1.22+ to compile. Only `kubectl` at runtime. |
 | [Bash](#lightweight-bash-scripts) | Four independent scripts you can install together or copy individually | Bash and `kubectl`. No compilation. |
 | Python | Under consideration | No Python package is available. |
 
@@ -133,6 +135,48 @@ If your Zsh framework already runs `compinit`, put the `fpath` line before the f
 | `klog --tail ` | Common line counts, including `-1` |
 
 **Completion is offline by default.** To also suggest names from your current context, set `export KUBEM8_COMPLETE_LIVE=1` in Zsh. This allows read-only `kubectl get` requests with a two-second request timeout. Try `kdescribe -n ` for namespaces, `klog -n dev check` for pods, or `klog -n dev FULL_POD_NAME -c ` for containers. Container completion needs a full resource name and a single namespace. Use `unset KUBEM8_COMPLETE_LIVE` to go offline again.
+
+## Pod dashboard
+
+Want to see what happens during a rollout? The **Go build** includes a read-only terminal monitor. Try the demo first. It uses synthetic pods and works without `kubectl` or a cluster.
+
+```bash
+kubem8 dashboard --demo --core -A
+```
+
+The demo shows 28 pods across two namespaces. The checkout pod has restarted six times, and an inventory pod is still waiting for a node.
+
+[![Dashboard demo showing readiness, restarts, and node assignments for all 28 pods in dev and staging](docs/assets/dashboard.png)](docs/assets/dashboard.png)
+
+Press **U** to isolate those two pods. The totals at the top still cover all 28. Press **U** again to bring back the full list, or start in this view with `kubem8 dash --demo --core -A --problems`.
+
+[![Problems-only view showing a checkout pod in CrashLoopBackOff and a pending inventory pod](docs/assets/dashboard-problems.png)](docs/assets/dashboard-problems.png)
+
+### Monitor a live cluster
+
+```bash
+kubem8 dashboard checkout -n dev --interval 2   # Watch names containing checkout.
+kubem8 dash -A --problems --pages               # Triage across namespaces.
+kubem8 dash -n dev --once > pods.txt            # Capture a snapshot for handoff.
+```
+
+**Want live logs above the pod table?** Split your terminal horizontally. Run `kubem8 logs checkout -n dev -f --tail 20` in the top pane and `kubem8 dashboard checkout -n dev` below. Pick the pod you want to follow when prompted. The dashboard keeps tracking all matching replicas.
+
+| Key | Action |
+| --- | --- |
+| `Q` or Ctrl+C | Quit without changing the cluster |
+| `R` | Refresh immediately if a poll isn't in progress |
+| `U` | Toggle between all matches and pods needing attention |
+| `P` | Switch between continuous scrolling and pages |
+| ↑ / ↓ or mouse wheel | Move a row, or a page in page mode |
+| `[` / `]` or Page Up / Page Down | Move one screen |
+| Home / End | Jump to the first or last screen |
+
+The dashboard pins the current context at startup and lists pods in `default` unless you pass `-n` or `-A`. It waits five seconds after each poll by default. A failed refresh leaves the last good snapshot visible with a `STALE` warning. Redirecting output, `--plain`, or `--once` produces one text snapshot.
+
+The `READY` column counts ready application containers. The summary also checks the pod's Ready condition and counts completed jobs separately. Restart totals include init containers. Add `--core` to check nodes and `kube-system` pods. If your permissions don't cover those extra reads, the main pod list still works.
+
+Prefer a shorter command? Add `alias kd='kubem8 dashboard'` or `alias kubedash='kubem8 dashboard'` to your shell profile if the name is free. The installer leaves existing aliases alone.
 
 ## Your first lookup
 

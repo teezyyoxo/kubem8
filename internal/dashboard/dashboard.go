@@ -1,0 +1,207 @@
+// Package dashboard implements the read-only Go terminal monitor.
+package dashboard
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"golang.org/x/term"
+)
+
+type options struct {
+	namespace, search, cluster                      string
+	interval                                        int
+	all, problems, pages, once, noColor, demo, core bool
+}
+
+const usage = `Usage: kubem8 dashboard [NAME] [-n NAMESPACE | -A] [OPTIONS]
+
+Monitor pods using the current context. NAME is a literal substring.
+  -n, --namespace NAME   Select a namespace (default: default)
+  -A, --all-namespaces   Include every namespace
+      --core             Also check nodes and kube-system pod readiness
+      --interval N       Seconds to wait after each poll (default: 5)
+      --pages            Start in page mode
+      --problems         Show only pods needing attention
+      --once, --plain    Print one text snapshot and exit
+      --demo             Use sample data without contacting kubectl
+      --no-color         Disable color
+
+Q quit   R refresh   P toggle pages   U toggle problems
+Up/Down scroll   [/] or PgUp/PgDn page   Home/End jump`
+
+func parse(args []string) (options, error) {
+	var o options
+	f := flag.NewFlagSet("dashboard", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	for _, name := range []string{"n", "namespace"} {
+		f.StringVar(&o.namespace, name, "default", "")
+	}
+	for _, name := range []string{"A", "all-namespaces"} {
+		f.BoolVar(&o.all, name, false, "")
+	}
+	f.IntVar(&o.interval, "interval", 5, "")
+	f.BoolVar(&o.pages, "pages", false, "")
+	f.BoolVar(&o.once, "once", false, "")
+	f.BoolVar(&o.once, "plain", false, "")
+	f.BoolVar(&o.problems, "problems", false, "")
+	f.BoolVar(&o.noColor, "no-color", false, "")
+	f.BoolVar(&o.demo, "demo", false, "")
+	f.BoolVar(&o.core, "core", false, "")
+	if err := f.Parse(args); err != nil {
+		return o, err
+	}
+	if f.NArg() > 0 {
+		o.search = f.Arg(0)
+		if err := f.Parse(f.Args()[1:]); err != nil {
+			return o, err
+		}
+		if f.NArg() > 0 || strings.TrimSpace(o.search) == "" {
+			return o, fmt.Errorf("expected a single nonempty search term")
+		}
+	}
+	named := false
+	f.Visit(func(opt *flag.Flag) {
+		if opt.Name == "n" || opt.Name == "namespace" {
+			named = true
+		}
+	})
+	if named && o.all {
+		return o, fmt.Errorf("choose either -n or -A")
+	}
+	if strings.TrimSpace(o.namespace) == "" || strings.HasPrefix(o.namespace, "-") {
+		return o, fmt.Errorf("expected a namespace")
+	}
+	if o.interval < 1 || o.interval > 86400 {
+		return o, fmt.Errorf("--interval must be between 1 and 86400 seconds")
+	}
+	return o, nil
+}
+
+func Run(args []string) int {
+	o, err := parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Println(usage)
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dashboard:", err)
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	o.noColor = o.noColor || os.Getenv("NO_COLOR") != ""
+	o.once = o.once || !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) || os.Getenv("TERM") == "dumb"
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := o.run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintln(os.Stderr, "dashboard:", err)
+		return 1
+	}
+	return 0
+}
+
+func (o options) run(ctx context.Context) error {
+	if o.demo {
+		o.cluster = "sample"
+	} else {
+		out, err := kubectl(ctx, "config", "current-context")
+		if err != nil {
+			return fmt.Errorf("current context: %w", err)
+		}
+		o.cluster = strings.TrimRight(string(out), "\r\n")
+		if strings.TrimSpace(o.cluster) == "" || o.cluster != plain(o.cluster) {
+			return fmt.Errorf("invalid current context")
+		}
+	}
+	v := view{options: o}
+	if o.once {
+		rows, err := o.poll(ctx)
+		if err != nil {
+			return err
+		}
+		v.accept(rows, nil)
+		v.coreLine = o.coreSummary(ctx)
+		v.snapshot(os.Stdout)
+		return nil
+	}
+	screen, err := tcell.NewScreen()
+	if err != nil {
+		return fmt.Errorf("open terminal (try --once): %w", err)
+	}
+	if err = screen.Init(); err != nil {
+		return fmt.Errorf("initialize terminal (try --once): %w", err)
+	}
+	defer screen.Fini()
+	screen.EnableMouse(tcell.MouseButtonEvents)
+	return v.watch(ctx, screen, o.poll)
+}
+
+// Fetch off the UI thread. Schedule the next poll only after the current one
+// finishes, so a slow API cannot pile up requests or block the quit key.
+func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(context.Context) ([]row, error)) error {
+	ctx, cancel := context.WithCancel(parent)
+	events := make(chan tcell.Event, 16)
+	go screen.ChannelEvents(events, ctx.Done())
+	type result struct {
+		rows     []row
+		coreLine string
+		err      error
+	}
+	scope := v.options
+	done := make(chan result, 1)
+	defer func() {
+		cancel()
+		// Reap a canceled kubectl process before the CLI exits.
+		if v.loading {
+			<-done
+		}
+	}()
+	start := func() {
+		v.loading = true
+		go func() {
+			rows, err := poll(ctx)
+			sample := result{rows: rows, err: err}
+			if err == nil {
+				sample.coreLine = scope.coreSummary(ctx)
+			}
+			done <- sample
+		}()
+	}
+	var next <-chan time.Time
+	start()
+	for {
+		v.draw(screen)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case e, ok := <-events:
+			if !ok {
+				return nil
+			}
+			_, height := screen.Size()
+			quit, refresh := v.navigate(e, height)
+			if quit {
+				return nil
+			}
+			if refresh && !v.loading {
+				next = nil
+				start()
+			}
+		case sample := <-done:
+			v.accept(sample.rows, sample.err)
+			v.coreLine = sample.coreLine
+			next = time.After(time.Duration(v.interval) * time.Second)
+		case <-next:
+			next = nil
+			start()
+		}
+	}
+}

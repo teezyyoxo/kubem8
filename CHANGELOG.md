@@ -6,12 +6,14 @@
 
 | Build | Availability | Requirements and installation |
 | --- | --- | --- |
-| Go | Recommended, available from source | [Build with Go 1.22+](README.md#install). The binary requires only `kubectl` at runtime. Use unified subcommands or the four shortcuts. |
+| Go | Recommended, available from source | [Build with Go 1.22+](README.md#install). Includes the pod dashboard and four shortcuts. Live queries require `kubectl`. The demo works offline. |
 | Bash | Lightweight alternative | Bash and a configured `kubectl`. Run `bash install.sh` or [install a single command](README.md#lightweight-bash-scripts). |
 | Python | Under consideration | No package published. |
 
 ### Added
 
+- **Go dashboard** — `kubem8 dashboard` (also `kubem8 dash`) monitors pod readiness, restarts, and node assignments. Filter by name or namespace, press **U** to isolate problems, or add `--core` for node and system pod counts. A failed refresh marks the last successful snapshot as stale.
+- **Offline demo** — Run `kubem8 dashboard --demo --core -A` without a cluster, or see the [full and filtered screenshots](README.md#pod-dashboard). Use `--once` to capture a text snapshot. The lightweight Bash build keeps its four standalone commands.
 - Go provides `kubem8 logs`, `kubem8 describe`, `kubem8 delete`, and `kubem8 scale` in a single executable. It also recognizes `klog`, `kdescribe`, `kdel`, and `kscale` as executable names or subcommands.
 - [Zsh completion](README.md#zsh-completion) supports both builds. Commands, flags, resource types, and common tail sizes complete offline. Set `KUBEM8_COMPLETE_LIVE=1` to suggest namespaces, resource names, and containers from the current context.
 - `bash install.sh --go FILE` installs a compiled binary and links the four shortcuts on Linux and macOS. The original `bash install.sh` still installs the Bash scripts.

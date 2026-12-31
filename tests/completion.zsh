@@ -41,6 +41,11 @@ lacks() { (( ! ${suggestions[(Ie)$1]} )) || fail "$words should omit $1" }
 
 complete kubem8 ''
 has logs; has scale; has completion
+has dashboard
+complete kubem8 dashboard --
+has --pages; has --interval; has --problems; has --demo; has --core; lacks --dry-run; lacks --type
+complete kubem8 dash --interval ''
+has 5
 complete kubem8 completion ''
 has zsh
 complete klog --
@@ -68,6 +73,8 @@ complete klog api
 [[ ! -s $trace ]] || fail 'offline completion contacted kubectl'
 
 KUBEM8_COMPLETE_LIVE=1
+complete kubem8 dashboard --demo ''
+[[ ! -s $trace ]] || fail 'demo completion contacted kubectl'
 complete kubem8 describe --namespace=d
 has dev
 complete klog --namespace=dev api
