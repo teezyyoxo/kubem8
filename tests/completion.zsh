@@ -43,7 +43,7 @@ complete kubem8 ''
 has logs; has scale; has completion
 has dashboard
 complete kubem8 dashboard --
-has --pages; has --interval; has --problems; has --demo; has --core; lacks --dry-run; lacks --type
+has --pages; has --interval; has --problems; has --demo; has --core; has --no-logs; lacks --dry-run; lacks --type
 complete kubem8 dash --interval ''
 has 5
 complete kubem8 completion ''

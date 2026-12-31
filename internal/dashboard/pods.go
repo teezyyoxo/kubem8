@@ -24,12 +24,12 @@ type containerStatus struct {
 
 type pod struct {
 	Metadata struct {
-		Namespace, Name   string
-		DeletionTimestamp *string
+		Namespace, Name, UID string
+		DeletionTimestamp    *string
 	}
 	Spec struct {
-		NodeName   string
-		Containers []struct{ Name string }
+		NodeName                   string
+		Containers, InitContainers []struct{ Name string }
 	}
 	Status struct {
 		Phase, Reason                            string
@@ -40,13 +40,21 @@ type pod struct {
 
 type row struct {
 	namespace, name, node, state string
+	uid                          string
+	containers                   []string
 	ready, total, restarts       int
 	healthy, done                bool
 }
 
 func (p pod) summarize() row {
-	r := row{namespace: p.Metadata.Namespace, name: p.Metadata.Name, node: p.Spec.NodeName,
+	r := row{namespace: p.Metadata.Namespace, name: p.Metadata.Name, uid: p.Metadata.UID, node: p.Spec.NodeName,
 		total: len(p.Spec.Containers), state: p.Status.Phase}
+	for _, c := range p.Spec.Containers {
+		r.containers = append(r.containers, c.Name)
+	}
+	for _, c := range p.Spec.InitContainers {
+		r.containers = append(r.containers, c.Name)
+	}
 	if r.state == "" {
 		r.state = "Unknown"
 	}
@@ -221,7 +229,8 @@ func demoRows(namespace string, all bool) []row {
 				ns = []string{"dev", "staging"}[i%2]
 			}
 			r := row{namespace: ns, name: fmt.Sprintf("%s-6f98d97b5c-%02d", name, n),
-				node: fmt.Sprintf("node-%02d", (n+i)%3+1), state: "Running", ready: 2, total: 2, healthy: true}
+				containers: []string{"app", "proxy"},
+				node:       fmt.Sprintf("node-%02d", (n+i)%3+1), state: "Running", ready: 2, total: 2, healthy: true}
 			switch {
 			case i == 1 && n == 2:
 				r.state, r.ready, r.restarts, r.healthy = "CrashLoopBackOff", 1, 6, false

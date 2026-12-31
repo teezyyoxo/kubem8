@@ -90,7 +90,7 @@ case $pending in
     if (( options )); then
       flags=(-h --help --no-color)
       if [[ $tool == dashboard ]]; then
-        flags+=(--interval --pages --problems --once --plain --demo --core)
+        flags+=(--interval --pages --problems --once --plain --demo --core --no-logs)
       else
         flags+=(-t --type --exact)
       fi

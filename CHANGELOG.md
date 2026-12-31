@@ -12,6 +12,7 @@
 
 ### Added
 
+- **Live log pane** — Select a pod with the arrow keys or a click to follow its logs above the table. Press **C** to change containers, **Space** to pause the display, or **L** to toggle logs. Start with `--no-logs` for a table-only view. The demo streams simulated logs, and text snapshots stay log-free.
 - **Go dashboard** — `kubem8 dashboard` (also `kubem8 dash`) monitors pod readiness, restarts, and node assignments. Filter by name or namespace, press **U** to isolate problems, or add `--core` for node and system pod counts. A failed refresh marks the last successful snapshot as stale.
 - **Offline demo** — Run `kubem8 dashboard --demo --core -A` without a cluster, or see the [full and filtered screenshots](README.md#pod-dashboard). Use `--once` to capture a text snapshot. The lightweight Bash build keeps its four standalone commands.
 - Go provides `kubem8 logs`, `kubem8 describe`, `kubem8 delete`, and `kubem8 scale` in a single executable. It also recognizes `klog`, `kdescribe`, `kdel`, and `kscale` as executable names or subcommands.

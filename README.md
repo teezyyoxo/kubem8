@@ -20,7 +20,7 @@ Type the part you remember. If one name matches, kubem8 uses it. If several matc
 | [Find out why a workload is unhappy](#inspect-a-workload) | `kubem8 describe` | `kdescribe` | Pods and Deployments |
 | [See or change the replica count](#check-and-change-replicas) | `kubem8 scale` | `kscale` | Deployments and StatefulSets |
 | [Delete one resource](#delete-one-resource) | `kubem8 delete` | `kdel` | Pods |
-| [Watch pod readiness](#pod-dashboard) | `kubem8 dashboard` | `kubem8 dash` (Go only) | Pods |
+| [Watch pods and follow live logs](#pod-dashboard) | `kubem8 dashboard` | `kubem8 dash` (Go only) | Pods |
 
 [Compare builds](#cli-builds) · [Install](#install) · [Enable Zsh completion](#zsh-completion) · [Changelog](CHANGELOG.md)
 
@@ -138,41 +138,46 @@ If your Zsh framework already runs `compinit`, put the `fpath` line before the f
 
 ## Pod dashboard
 
-Want to see what happens during a rollout? The **Go build** includes a read-only terminal monitor. Try the demo first. It uses synthetic pods and works without `kubectl` or a cluster.
+Want to see why one replica keeps restarting? The **Go build** puts live logs above a selectable pod table. Click a row or press **↑** or **↓** to follow a different pod. Try it offline with simulated pods and logs. You don't need `kubectl` or a cluster for the demo.
 
 ```bash
 kubem8 dashboard --demo --core -A
 ```
 
-The demo shows 28 pods across two namespaces. The checkout pod has restarted six times, and an inventory pod is still waiting for a node.
+The demo starts on a catalog pod. Press **C** to switch from application logs to its proxy, then **Space** to pause the display. Press **Space** again to jump to the latest output.
 
-[![Dashboard demo showing readiness, restarts, and node assignments for all 28 pods in dev and staging](docs/assets/dashboard.png)](docs/assets/dashboard.png)
+[![Live catalog logs above the selected pod in a demo with 28 pods across dev and staging](docs/assets/dashboard.png)](docs/assets/dashboard.png)
 
-Press **U** to isolate those two pods. The totals at the top still cover all 28. Press **U** again to bring back the full list, or start in this view with `kubem8 dash --demo --core -A --problems`.
+Press **U** to isolate the two problem pods. Select the checkout pod with six restarts and look for the database timeout above it. Move down to inventory to see why it has no logs yet. The totals still cover all 28 pods. Press **U** again to bring back the full list.
 
-[![Problems-only view showing a checkout pod in CrashLoopBackOff and a pending inventory pod](docs/assets/dashboard-problems.png)](docs/assets/dashboard-problems.png)
+[![Simulated checkout database timeouts above a pod in CrashLoopBackOff and a pending inventory pod](docs/assets/dashboard-problems.png)](docs/assets/dashboard-problems.png)
 
 ### Monitor a live cluster
 
 ```bash
 kubem8 dashboard checkout -n dev --interval 2   # Watch names containing checkout.
 kubem8 dash -A --problems --pages               # Triage across namespaces.
+kubem8 dash -n dev --no-logs                    # Start with just the pod table.
 kubem8 dash -n dev --once > pods.txt            # Capture a snapshot for handoff.
 ```
 
-**Want live logs above the pod table?** Split your terminal horizontally. Run `kubem8 logs checkout -n dev -f --tail 20` in the top pane and `kubem8 dashboard checkout -n dev` below. Pick the pod you want to follow when prompted. The dashboard keeps tracking all matching replicas.
+The dashboard requests the last 100 lines from the selected pod's first application container and follows new output with `kubectl logs --follow`. Switching pods or containers stops the previous stream. The pod table still works if you lack permission to read `pods/log`. Use `--no-logs` to skip log requests at startup.
 
 | Key | Action |
 | --- | --- |
 | `Q` or Ctrl+C | Quit without changing the cluster |
-| `R` | Refresh immediately if a poll isn't in progress |
+| ↑ / ↓, `K` / `J`, or mouse wheel | Select the previous or next pod, or move a page in page mode |
+| Click a pod | Follow that pod's logs |
+| `C` | Cycle through application and init containers |
+| Space | Pause the log display or catch up to the live stream |
+| `L` | Hide and stop logs, or show and reconnect them |
+| `R` | Refresh pods and retry a failed or ended stream |
 | `U` | Toggle between all matches and pods needing attention |
 | `P` | Switch between continuous scrolling and pages |
-| ↑ / ↓ or mouse wheel | Move a row, or a page in page mode |
 | `[` / `]` or Page Up / Page Down | Move one screen |
 | Home / End | Jump to the first or last screen |
 
-The dashboard pins the current context at startup and lists pods in `default` unless you pass `-n` or `-A`. It waits five seconds after each poll by default. A failed refresh leaves the last good snapshot visible with a `STALE` warning. Redirecting output, `--plain`, or `--once` produces one text snapshot.
+The dashboard pins the current context at startup and lists pods in `default` unless you pass `-n` or `-A`. It waits five seconds after each poll by default. A failed refresh leaves the last good snapshot visible with a `STALE` warning. Terminals under 15 rows tall show just the table. Redirecting output, `--plain`, or `--once` produces one text snapshot without requesting logs.
 
 The `READY` column counts ready application containers. The summary also checks the pod's Ready condition and counts completed jobs separately. Restart totals include init containers. Add `--core` to check nodes and `kube-system` pods. If your permissions don't cover those extra reads, the main pod list still works.
 

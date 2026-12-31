@@ -12,8 +12,8 @@ import (
 )
 
 func TestFlags(t *testing.T) {
-	o, err := parse([]string{"--pages", "checkout", "-n", "dev", "--interval", "3"})
-	if err != nil || o.namespace != "dev" || !o.pages || o.interval != 3 || o.search != "checkout" {
+	o, err := parse([]string{"--pages", "checkout", "-n", "dev", "--interval", "3", "--no-logs"})
+	if err != nil || o.namespace != "dev" || !o.pages || !o.noLogs || o.interval != 3 || o.search != "checkout" {
 		t.Fatal(o, err)
 	}
 	for _, args := range [][]string{{"-n", "dev", "-A"}, {"--interval", "0"}, {"--interval", "-1"}, {"--interval", "1.5"}, {"--namespace", "--demo"}, {"one", "two"}} {
@@ -117,7 +117,7 @@ func TestQuitDuringPoll(t *testing.T) {
 		s.InjectKey(tcell.KeyRune, 'Q', 0)
 		<-ctx.Done()
 		return nil, ctx.Err()
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal("quit did not cancel poll", err)
 	}

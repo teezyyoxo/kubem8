@@ -3,8 +3,8 @@ package dashboard
 import (
 	"fmt"
 	"io"
+	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/mattn/go-runewidth"
@@ -12,12 +12,18 @@ import (
 
 type view struct {
 	options
-	rows     []row
-	updated  time.Time
-	failure  string
-	coreLine string
-	loading  bool
-	offset   int
+	rows      []row
+	shown     []row
+	stats     string
+	updated   time.Time
+	failure   string
+	coreLine  string
+	loading   bool
+	offset    int
+	selected  int
+	container int
+	logs      logFrame
+	paused    bool
 }
 
 func (v *view) accept(rows []row, err error) {
@@ -29,6 +35,25 @@ func (v *view) accept(rows []row, err error) {
 	v.failure = ""
 	v.updated = time.Now()
 	v.rows = rows
+	v.rebuild()
+}
+
+// Keep the selection on the same namespaced pod when a rollout changes
+// the order. Only rebuild the filtered list on a poll or a filter change.
+func (v *view) rebuild() {
+	previous := v.current()
+	v.stats, v.shown = v.summary()
+	for i, r := range v.shown {
+		if r.namespace == previous.namespace && r.name == previous.name {
+			v.selected = i
+			if r.uid != previous.uid || v.container >= len(r.containers) {
+				v.container = 0
+			}
+			return
+		}
+	}
+	v.selected = max(0, min(v.selected, len(v.shown)-1))
+	v.container = 0
 }
 
 func (v view) summary() (string, []row) {
@@ -102,12 +127,13 @@ func (v view) name(r row) string {
 
 func (v view) columns(width int) columns {
 	c := columns{name: 24, state: 16, node: width == 0 || width >= 100}
-	for _, r := range v.rows {
-		c.name = max(c.name, len(v.name(r)))
-		c.state = max(c.state, len(r.state))
-	}
-	if width != 0 {
-		c.state = min(c.state, max(12, width/4))
+	if width == 0 {
+		for _, r := range v.rows {
+			c.name = max(c.name, len(v.name(r)))
+			c.state = max(c.state, len(r.state))
+		}
+	} else {
+		c.state = min(20, max(12, width/4))
 		budget := width - 22 - c.state
 		if c.node {
 			budget -= 18
@@ -154,32 +180,104 @@ func firstNode(node string) string {
 }
 
 func (v view) snapshot(w io.Writer) {
-	summary, rows := v.summary()
 	c := v.columns(0)
 	fmt.Fprintln(w, v.title())
 	fmt.Fprintln(w, v.scope())
-	fmt.Fprintln(w, summary)
+	fmt.Fprintln(w, v.stats)
 	if v.coreLine != "" {
 		fmt.Fprintln(w, v.coreLine)
 	}
 	fmt.Fprintln(w, c.header(v.all))
-	for _, r := range rows {
+	for _, r := range v.shown {
 		fmt.Fprintln(w, v.line(c, r))
 	}
-	if len(rows) == 0 {
+	if len(v.shown) == 0 {
 		fmt.Fprintln(w, v.empty())
 	}
+}
+
+// Fill the remaining width of a bar and put its shortcuts at the right edge.
+func bar(width int, label, keys string) string {
+	gap := width - runewidth.StringWidth(label) - runewidth.StringWidth(keys)
+	if gap < 2 {
+		gap += runewidth.StringWidth(keys)
+		keys = ""
+	}
+	return label + strings.Repeat(" ", max(0, gap)) + keys
+}
+
+func (v *view) logHeader(width int) string {
+	if len(v.shown) == 0 {
+		return bar(width, " LOGS   No pod selected", "L hide ")
+	}
+	status, keys := "LIVE", "Space pause "
+	switch {
+	case v.paused:
+		status, keys = "PAUSED", "Space resume "
+	case v.logs.failure != "":
+		status, keys = "UNAVAILABLE", "R retry "
+	case v.logs.finished:
+		status, keys = "ENDED", "R reconnect "
+	}
+	r := v.current()
+	container := ""
+	if n := len(r.containers); n > 0 {
+		container = " / " + r.containers[v.container]
+		if n > 1 {
+			container += fmt.Sprintf(" (%d/%d)", v.container+1, n)
+			keys = "C container   " + keys
+		}
+	}
+	prefix := " LOGS   " + status + "   "
+	name := r.namespace + "/" + r.name
+	if len(prefix)+len(name)+len(container)+len(keys)+2 > width {
+		prefix = " LOGS " + status + "  "
+		keys = strings.Replace(keys, "C container   ", "C next  ", 1)
+	}
+	return bar(width, prefix+fit(name, max(10, width-len(prefix)-len(container)-1))+container, keys)
+}
+
+// Work backward from the newest record so wrapped lines never spill into
+// the pod table. Only wrap records that can be visible in the current frame.
+func (v *view) logRows(width, height int) []string {
+	lines := v.logs.lines
+	if v.logs.failure != "" {
+		lines = append(lines, "Error: "+v.logs.failure)
+	} else if len(lines) == 0 && len(v.shown) > 0 {
+		if v.logs.finished {
+			return []string{"No logs returned."}
+		}
+		return []string{"Waiting for logs..."}
+	}
+	rows := make([]string, height)
+	for i := len(lines) - 1; i >= 0 && height > 0; i-- {
+		line := lines[i]
+		if len(line) <= width {
+			height--
+			rows[height] = line
+			continue
+		}
+		parts := strings.Split(runewidth.Wrap(line, width), "\n")
+		n := min(height, len(parts))
+		height -= n
+		copy(rows[height:], parts[len(parts)-n:])
+	}
+	return rows[height:]
 }
 
 func (v *view) draw(screen tcell.Screen) {
 	width, height := screen.Size()
 	base := tcell.StyleDefault
-	accent, good, bad, muted := base, base, base, base
+	accent, good, bad, muted, critical := base, base, base, base, base
+	header, selected := base.Reverse(true), base.Reverse(true).Bold(true)
 	if !v.noColor {
 		accent = base.Foreground(tcell.ColorAqua)
 		good = base.Foreground(tcell.ColorLightGreen)
 		bad = base.Foreground(tcell.ColorOrange)
 		muted = base.Foreground(tcell.ColorLightSkyBlue)
+		critical = base.Foreground(tcell.ColorLightCoral)
+		header = base.Foreground(tcell.ColorLightCyan).Background(tcell.NewHexColor(0x21405a)).Bold(true)
+		selected = base.Foreground(tcell.ColorBlack).Background(tcell.NewHexColor(0x69ded0))
 	}
 	put := func(y int, s string, style tcell.Style) {
 		x := 0
@@ -201,115 +299,74 @@ func (v *view) draw(screen tcell.Screen) {
 		put(0, "Enlarge window (42x7) or Q to quit", bad)
 		return
 	}
-	put(0, v.title(), accent.Bold(true))
-	put(1, v.scope(), base)
-	summary, rows := v.summary()
+	put(0, bar(width, " "+v.title(), fmt.Sprintf("poll %ds ", v.interval)), accent.Bold(true))
+	put(1, " "+v.scope(), base)
 	if !v.updated.IsZero() {
-		put(2, summary, muted)
+		put(2, " "+v.stats, muted)
 	}
 	if v.failure != "" {
 		prefix := "Error: "
 		if !v.updated.IsZero() {
 			prefix = "STALE: "
 		}
-		put(3, prefix+plain(v.failure), bad.Bold(true))
+		put(3, " "+prefix+plain(v.failure), bad.Bold(true))
 	} else if v.coreLine != "" {
-		put(3, v.coreLine, muted)
+		put(3, " "+v.coreLine, muted)
 	}
-	c := v.columns(width)
-	put(4, c.header(v.all), base.Bold(true))
-	capacity := height - 6
-	v.offset = min(v.offset, v.lastOffset(len(rows), capacity))
-	end := min(len(rows), v.offset+capacity)
-	if len(rows) == 0 {
-		put(5, v.empty(), muted)
+	first, capacity := v.layout(height)
+	if first > 5 {
+		put(4, v.logHeader(width), header)
+		for i, line := range v.logRows(width-1, first-6) {
+			style := base
+			switch {
+			case strings.Contains(line, "ERROR"), strings.Contains(line, "FATAL"), strings.HasPrefix(line, "Error:"):
+				style = critical
+			case strings.Contains(line, "WARN"):
+				style = bad
+			}
+			put(5+i, " "+line, style)
+		}
+	}
+
+	c := v.columns(width - 2)
+	put(first-1, bar(width, "  "+c.header(v.all), ""), header)
+	v.keepVisible(capacity)
+	end := min(len(v.shown), v.offset+capacity)
+	if len(v.shown) == 0 {
+		put(first, "  "+v.empty(), muted)
 	}
 	for i := v.offset; i < end; i++ {
-		r := rows[i]
+		r := v.shown[i]
 		style := bad
 		if r.healthy {
 			style = good
 		} else if r.done {
 			style = muted
 		}
-		put(i-v.offset+5, v.line(c, r), style)
+		line := v.line(c, r)
+		if i == v.selected {
+			put(first+i-v.offset, bar(width, "> "+line, ""), selected)
+		} else {
+			put(first+i-v.offset, "  "+line, style)
+		}
 	}
-	mode := "scroll"
+	move := "select"
 	if v.pages {
-		mode = "pages"
+		move = "page"
 	}
-	keys := "Q quit  R refresh  P " + mode + "  U problems  [ ] page"
-	if width < 76 {
-		keys = "Q quit  R refresh  P mode  U filter"
+	keys := " Up/Down " + move + "   U problems   L logs   R refresh   P mode   [ ] page   Q quit"
+	if width < 88 {
+		keys = " Up/Down " + move + "  U filter  L logs  R refresh  P mode  Q quit"
 	}
-	if len(rows) > 0 {
-		keys += fmt.Sprintf("  %d-%d/%d", v.offset+1, end, len(rows))
+	if width < 62 {
+		keys = " Q quit  U filter  L logs  R refresh"
 	}
-	put(height-1, fmt.Sprintf("%s  %ds", keys, v.interval), accent)
-}
-
-func (v view) lastOffset(count, size int) int {
-	if v.pages && count > 0 {
-		return ((count - 1) / size) * size
+	if height < 15 && !v.noLogs {
+		keys = " Q quit  U filter  Logs need 15 rows"
 	}
-	return max(0, count-size)
-}
-
-func (v *view) navigate(event tcell.Event, height int) (quit, refresh bool) {
-	size := max(1, height-6)
-	step := 1
-	if v.pages {
-		step = size
+	position := ""
+	if len(v.shown) > 0 {
+		position = fmt.Sprintf("%d/%d ", v.selected+1, len(v.shown))
 	}
-	delta := 0
-	switch e := event.(type) {
-	case *tcell.EventResize:
-		if v.pages {
-			v.offset = v.offset / size * size
-		}
-	case *tcell.EventMouse:
-		switch e.Buttons() {
-		case tcell.WheelUp:
-			delta = -step
-		case tcell.WheelDown:
-			delta = step
-		}
-	case *tcell.EventKey:
-		switch e.Key() {
-		case tcell.KeyCtrlC, tcell.KeyEscape:
-			return true, false
-		case tcell.KeyUp:
-			delta = -step
-		case tcell.KeyDown:
-			delta = step
-		case tcell.KeyPgUp:
-			delta = -size
-		case tcell.KeyPgDn:
-			delta = size
-		case tcell.KeyHome:
-			v.offset = 0
-		case tcell.KeyEnd:
-			_, rows := v.summary()
-			v.offset = v.lastOffset(len(rows), size)
-		case tcell.KeyRune:
-			switch unicode.ToLower(e.Rune()) {
-			case 'q':
-				return true, false
-			case 'r':
-				return false, true
-			case '[':
-				delta = -size
-			case ']':
-				delta = size
-			case 'p':
-				v.pages = !v.pages
-				v.offset = v.offset / size * size
-			case 'u':
-				v.problems = !v.problems
-				v.offset = 0
-			}
-		}
-	}
-	v.offset = max(0, v.offset+delta)
-	return false, false
+	put(height-1, bar(width, keys, position), accent)
 }

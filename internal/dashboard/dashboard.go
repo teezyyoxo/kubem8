@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -19,24 +20,27 @@ import (
 type options struct {
 	namespace, search, cluster                      string
 	interval                                        int
+	noLogs                                          bool
 	all, problems, pages, once, noColor, demo, core bool
 }
 
 const usage = `Usage: kubem8 dashboard [NAME] [-n NAMESPACE | -A] [OPTIONS]
 
-Monitor pods using the current context. NAME is a literal substring.
+Monitor pods and follow the selected container's logs. NAME is a literal substring.
   -n, --namespace NAME   Select a namespace (default: default)
   -A, --all-namespaces   Include every namespace
       --core             Also check nodes and kube-system pod readiness
       --interval N       Seconds to wait after each poll (default: 5)
       --pages            Start in page mode
       --problems         Show only pods needing attention
-      --once, --plain    Print one text snapshot and exit
+      --no-logs          Start with just the pod table
+      --once, --plain    Print one pod snapshot without logs and exit
       --demo             Use sample data without contacting kubectl
       --no-color         Disable color
 
 Q quit   R refresh   P toggle pages   U toggle problems
-Up/Down scroll   [/] or PgUp/PgDn page   Home/End jump`
+Up/Down or click select   [/] or PgUp/PgDn page   Home/End jump
+L toggle logs   C next container   Space pause/resume display`
 
 func parse(args []string) (options, error) {
 	var o options
@@ -53,6 +57,7 @@ func parse(args []string) (options, error) {
 	f.BoolVar(&o.once, "once", false, "")
 	f.BoolVar(&o.once, "plain", false, "")
 	f.BoolVar(&o.problems, "problems", false, "")
+	f.BoolVar(&o.noLogs, "no-logs", false, "")
 	f.BoolVar(&o.noColor, "no-color", false, "")
 	f.BoolVar(&o.demo, "demo", false, "")
 	f.BoolVar(&o.core, "core", false, "")
@@ -141,12 +146,12 @@ func (o options) run(ctx context.Context) error {
 	}
 	defer screen.Fini()
 	screen.EnableMouse(tcell.MouseButtonEvents)
-	return v.watch(ctx, screen, o.poll)
+	return v.watch(ctx, screen, o.poll, o.follow)
 }
 
 // Fetch off the UI thread. Schedule the next poll only after the current one
 // finishes, so a slow API cannot pile up requests or block the quit key.
-func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(context.Context) ([]row, error)) error {
+func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(context.Context) ([]row, error), follow logSource) error {
 	ctx, cancel := context.WithCancel(parent)
 	events := make(chan tcell.Event, 16)
 	go screen.ChannelEvents(events, ctx.Done())
@@ -157,8 +162,15 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(cont
 	}
 	scope := v.options
 	done := make(chan result, 1)
+	var workers sync.WaitGroup
+	var active logTarget
+	var feed *logFeed
+	// Coalesce log bursts into at most ten repaints per second.
+	frames := time.NewTicker(100 * time.Millisecond)
+	defer frames.Stop()
 	defer func() {
 		cancel()
+		workers.Wait()
 		// Reap a canceled kubectl process before the CLI exits.
 		if v.loading {
 			<-done
@@ -177,11 +189,16 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(cont
 	}
 	var next <-chan time.Time
 	start()
+	v.draw(screen)
 	for {
-		v.draw(screen)
+		retry := false
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-frames.C:
+			if feed == nil || v.paused || !feed.read(&v.logs) {
+				continue
+			}
 		case e, ok := <-events:
 			if !ok {
 				return nil
@@ -191,6 +208,7 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(cont
 			if quit {
 				return nil
 			}
+			retry = refresh && v.logs.finished
 			if refresh && !v.loading {
 				next = nil
 				start()
@@ -203,5 +221,19 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(cont
 			next = nil
 			start()
 		}
+		target := v.target(screen.Size())
+		if retry || target != active {
+			if feed != nil {
+				feed.stop()
+				feed = nil
+			}
+			active, v.logs, v.paused = target, logFrame{}, false
+			if target.name != "" {
+				// Each selection owns its buffer. Late lines from a canceled
+				// process can never appear under a different pod's name.
+				feed = startFeed(ctx, &workers, target, follow)
+			}
+		}
+		v.draw(screen)
 	}
 }
