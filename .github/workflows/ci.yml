@@ -40,7 +40,7 @@ jobs:
           bash scripts/build.sh --check
       - name: ShellCheck
         if: runner.os == 'Linux'
-        run: shellcheck -x kdel kdescribe klog kscale install.sh scripts/build.sh tests/*.sh tests/mock.bash
+        run: shellcheck -x kdel kdescribe klog kscale install.sh scripts/*.sh tests/*.sh tests/mock.bash
       - name: Test both builds against the same mock kubectl
         run: |
           set -e
@@ -79,3 +79,27 @@ jobs:
             $helpText = & "./bin/$name.exe" --help
             if ($LASTEXITCODE -or $helpText[0] -notlike "Usage: $name *") { throw "$name help failed" }
           }
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [check, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Build, package and check the archives
+        run: bash scripts/release.sh "$GITHUB_REF_NAME"
+      - name: Publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "bin/releases/$GITHUB_REF_NAME/"* \
+            --verify-tag --title "kubem8 $GITHUB_REF_NAME" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md"

@@ -223,11 +223,14 @@ func (o options) filter(rows []row) []row {
 func demoRows(namespace string, all bool) []row {
 	var rows []row
 	for i, name := range []string{"catalog", "checkout", "delivery", "inventory", "payments", "search", "worker"} {
-		for n := 1; n <= 4; n++ {
-			ns := namespace
-			if all {
-				ns = []string{"dev", "staging"}[i%2]
+		ns := namespace
+		if all || namespace == "dev" || namespace == "staging" {
+			ns = []string{"dev", "staging"}[i%2]
+			if !all && namespace != ns {
+				continue
 			}
+		}
+		for n := 1; n <= 4; n++ {
 			r := row{namespace: ns, name: fmt.Sprintf("%s-6f98d97b5c-%02d", name, n),
 				containers: []string{"app", "proxy"},
 				node:       fmt.Sprintf("node-%02d", (n+i)%3+1), state: "Running", ready: 2, total: 2, healthy: true}

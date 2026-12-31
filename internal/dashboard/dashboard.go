@@ -39,6 +39,7 @@ Monitor pods and follow the selected container's logs. NAME is a literal substri
       --no-color         Disable color
 
 Q quit   R refresh   P toggle pages   U toggle problems
+N namespace   Type a name or * for all, or cycle known names with Up/Down
 Up/Down or click select   [/] or PgUp/PgDn page   Home/End jump
 L toggle logs   C next container   Space pause/resume display`
 
@@ -146,12 +147,12 @@ func (o options) run(ctx context.Context) error {
 	}
 	defer screen.Fini()
 	screen.EnableMouse(tcell.MouseButtonEvents)
-	return v.watch(ctx, screen, o.poll, o.follow)
+	return v.watch(ctx, screen, options.poll, o.follow)
 }
 
 // Fetch off the UI thread. Schedule the next poll only after the current one
 // finishes, so a slow API cannot pile up requests or block the quit key.
-func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(context.Context) ([]row, error), follow logSource) error {
+func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(options, context.Context) ([]row, error), follow logSource) error {
 	ctx, cancel := context.WithCancel(parent)
 	events := make(chan tcell.Event, 16)
 	go screen.ChannelEvents(events, ctx.Done())
@@ -160,8 +161,8 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(cont
 		coreLine string
 		err      error
 	}
-	scope := v.options
-	done := make(chan result, 1)
+	var done <-chan result
+	var stopPoll context.CancelFunc
 	var workers sync.WaitGroup
 	var active logTarget
 	var feed *logFeed
@@ -171,20 +172,29 @@ func (v *view) watch(parent context.Context, screen tcell.Screen, poll func(cont
 	defer func() {
 		cancel()
 		workers.Wait()
-		// Reap a canceled kubectl process before the CLI exits.
-		if v.loading {
-			<-done
-		}
 	}()
 	start := func() {
+		// A namespace change can supersede an in-flight poll. Give each
+		// request its own channel so a late result cannot cross scopes.
+		if stopPoll != nil {
+			stopPoll()
+		}
+		request, finish := context.WithCancel(ctx)
+		stopPoll = finish
+		scope := v.options
+		results := make(chan result, 1)
+		done = results
 		v.loading = true
+		workers.Add(1)
 		go func() {
-			rows, err := poll(ctx)
+			defer workers.Done()
+			defer finish()
+			rows, err := poll(scope, request)
 			sample := result{rows: rows, err: err}
 			if err == nil {
-				sample.coreLine = scope.coreSummary(ctx)
+				sample.coreLine = scope.coreSummary(request)
 			}
-			done <- sample
+			results <- sample
 		}()
 	}
 	var next <-chan time.Time

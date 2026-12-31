@@ -65,8 +65,8 @@ func simulation(t *testing.T) tcell.SimulationScreen {
 
 func TestViewport(t *testing.T) {
 	s := simulation(t)
-	v := view{options: options{demo: true, namespace: "dev", interval: 5}}
-	v.accept(demoRows("dev", false), nil)
+	v := view{options: options{demo: true, namespace: "default", interval: 5}}
+	v.accept(demoRows("default", false), nil)
 	v.draw(s)
 	key := func(k tcell.Key, r rune) { v.navigate(tcell.NewEventKey(k, r, 0), 14); v.draw(s) }
 	key(tcell.KeyRune, 'p')
@@ -74,7 +74,7 @@ func TestViewport(t *testing.T) {
 	if v.offset != 8 {
 		t.Fatal("page down", v.offset)
 	}
-	v.accept(demoRows("dev", false), nil)
+	v.accept(demoRows("default", false), nil)
 	v.draw(s)
 	if v.offset != 8 {
 		t.Fatal("refresh reset position")
@@ -113,7 +113,7 @@ func TestQuitDuringPoll(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	v := view{options: options{interval: 5}}
-	err := v.watch(ctx, s, func(ctx context.Context) ([]row, error) {
+	err := v.watch(ctx, s, func(_ options, ctx context.Context) ([]row, error) {
 		s.InjectKey(tcell.KeyRune, 'Q', 0)
 		<-ctx.Done()
 		return nil, ctx.Err()

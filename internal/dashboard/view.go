@@ -12,18 +12,20 @@ import (
 
 type view struct {
 	options
-	rows      []row
-	shown     []row
-	stats     string
-	updated   time.Time
-	failure   string
-	coreLine  string
-	loading   bool
-	offset    int
-	selected  int
-	container int
-	logs      logFrame
-	paused    bool
+	rows       []row
+	shown      []row
+	stats      string
+	updated    time.Time
+	failure    string
+	coreLine   string
+	loading    bool
+	offset     int
+	selected   int
+	container  int
+	logs       logFrame
+	paused     bool
+	namespaces []string
+	picker     *namespacePicker
 }
 
 func (v *view) accept(rows []row, err error) {
@@ -80,6 +82,12 @@ func (v view) scope() string {
 		ns = "all"
 	}
 	s := "Context: " + v.cluster + "   Namespace: " + ns
+	if !v.once {
+		if v.all {
+			ns = "* (all)"
+		}
+		s = "[SCOPE]  Namespace: " + ns + "   Context: " + v.cluster
+	}
 	if v.search != "" {
 		s += "   Name: " + v.search
 	}
@@ -302,7 +310,7 @@ func (v *view) draw(screen tcell.Screen) {
 	put(0, bar(width, " "+v.title(), fmt.Sprintf("poll %ds ", v.interval)), accent.Bold(true))
 	put(1, " "+v.scope(), base)
 	if !v.updated.IsZero() {
-		put(2, " "+v.stats, muted)
+		put(2, " [PODS]   "+v.stats, muted)
 	}
 	if v.failure != "" {
 		prefix := "Error: "
@@ -311,7 +319,7 @@ func (v *view) draw(screen tcell.Screen) {
 		}
 		put(3, " "+prefix+plain(v.failure), bad.Bold(true))
 	} else if v.coreLine != "" {
-		put(3, " "+v.coreLine, muted)
+		put(3, " [CORE]   "+strings.TrimPrefix(v.coreLine, "Core: "), muted)
 	}
 	first, capacity := v.layout(height)
 	if first > 5 {
@@ -354,15 +362,22 @@ func (v *view) draw(screen tcell.Screen) {
 	if v.pages {
 		move = "page"
 	}
-	keys := " Up/Down " + move + "   U problems   L logs   R refresh   P mode   [ ] page   Q quit"
-	if width < 88 {
-		keys = " Up/Down " + move + "  U filter  L logs  R refresh  P mode  Q quit"
+	if v.picker != nil {
+		label, input, help := v.namespacePrompt(width)
+		put(height-3, bar(width, label, ""), header)
+		put(height-2, bar(width, input, ""), selected)
+		put(height-1, bar(width, help, ""), accent)
+		return
 	}
-	if width < 62 {
-		keys = " Q quit  U filter  L logs  R refresh"
+	keys := " Up/Down " + move + "   N namespace   U problems   L logs   R refresh   P mode   [ ] page   Q quit"
+	if width < 101 {
+		keys = " Up/Down " + move + "  N namespace  U filter  L logs  R refresh  P mode  Q quit"
+	}
+	if width < 76 {
+		keys = " N namespace  U filter  L logs  Q quit"
 	}
 	if height < 15 && !v.noLogs {
-		keys = " Q quit  U filter  Logs need 15 rows"
+		keys = " N namespace  Q quit  Logs need 15 rows"
 	}
 	position := ""
 	if len(v.shown) > 0 {

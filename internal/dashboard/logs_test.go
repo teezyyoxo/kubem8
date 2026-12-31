@@ -91,7 +91,7 @@ func TestWatchCancelsOldLogs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	v := view{options: options{interval: 5, demo: true}}
-	poll := func(context.Context) ([]row, error) {
+	poll := func(options, context.Context) ([]row, error) {
 		return []row{{name: "first"}, {name: "second"}}, nil
 	}
 	stopped := make(chan string, 2)

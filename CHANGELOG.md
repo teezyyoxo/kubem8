@@ -1,17 +1,19 @@
 # Changelog
 
-## Unreleased
+## [v0.1.0](https://github.com/teezyyoxo/kubem8/releases/tag/v0.1.0) — 2026-12-31
 
 ### Builds
 
 | Build | Availability | Requirements and installation |
 | --- | --- | --- |
-| Go | Recommended, available from source | [Build with Go 1.22+](README.md#install). Includes the pod dashboard and four shortcuts. Live queries require `kubectl`. The demo works offline. |
-| Bash | Lightweight alternative | Bash and a configured `kubectl`. Run `bash install.sh` or [install a single command](README.md#lightweight-bash-scripts). |
+| Go | [Prebuilt for Linux, macOS and Windows](README.md#download-the-go-binary) on x64 and ARM64 | Native CLI, optional shortcuts and the interactive dashboard. Only live queries require `kubectl`. Go 1.22+ is needed only to build from source. |
+| Bash | [Standalone script archive](README.md#lightweight-bash-scripts) | Bash and a configured `kubectl`. Install all four shortcuts or copy one. The dashboard and unified CLI are Go-only. |
 | Python | Under consideration | No package published. |
 
 ### Added
 
+- **Release downloads** — Six native Go packages, a Bash archive with Zsh completion, and a [SHA-256 checksum file](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/SHA256SUMS). The release workflow builds and checks the archives after the platform tests pass.
+- **Namespace picker** — Press **N** in the dashboard to type a namespace or cycle through known names. Enter `*` for all namespaces. Switching keeps the dashboard filters and leaves your kubeconfig untouched.
 - **Live log pane** — Select a pod with the arrow keys or a click to follow its logs above the table. Press **C** to change containers, **Space** to pause the display, or **L** to toggle logs. Start with `--no-logs` for a table-only view. The demo streams simulated logs, and text snapshots stay log-free.
 - **Go dashboard** — `kubem8 dashboard` (also `kubem8 dash`) monitors pod readiness, restarts, and node assignments. Filter by name or namespace, press **U** to isolate problems, or add `--core` for node and system pod counts. A failed refresh marks the last successful snapshot as stale.
 - **Offline demo** — Run `kubem8 dashboard --demo --core -A` without a cluster, or see the [full and filtered screenshots](README.md#pod-dashboard). Use `--once` to capture a text snapshot. The lightweight Bash build keeps its four standalone commands.
@@ -39,6 +41,6 @@
 
 ### Upgrading
 
-Existing Bash installations need no changes. To try Go alongside Bash, run `go build -o bin/kubem8 .` and use `./bin/kubem8`, or install Go into a separate directory with `--bin-dir`. The installer refuses to replace another build's shortcuts.
+Existing Bash installations need no changes. To try Go alongside Bash, run the extracted `kubem8` binary directly or install it into a separate directory with `--bin-dir`. The installer refuses to replace another build's shortcuts.
 
 The commands remain `klog`, `kdescribe`, `kdel`, and `kscale`. The default namespace is still `default`. Existing standalone copies work independently. Back up and move older copies before installing into the same directory. Scripts that relied on regex searches or passed unsupported flags need updating.

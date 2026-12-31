@@ -48,6 +48,12 @@ func (v *view) keepVisible(size int) {
 }
 
 func (v *view) navigate(event tcell.Event, height int) (quit, refresh bool) {
+	if v.picker != nil {
+		if key, ok := event.(*tcell.EventKey); ok {
+			return v.namespaceKey(key)
+		}
+		return false, false
+	}
 	first, size := v.layout(height)
 	step := 1
 	if v.pages {
@@ -90,6 +96,8 @@ func (v *view) navigate(event tcell.Event, height int) (quit, refresh bool) {
 				return true, false
 			case 'r':
 				return false, true
+			case 'n':
+				v.openNamespaces()
 			case 'k':
 				next -= step
 			case 'j':

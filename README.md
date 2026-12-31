@@ -26,26 +26,82 @@ Type the part you remember. If one name matches, kubem8 uses it. If several matc
 
 ## CLI builds
 
-Both builds use the `kubectl` on your `PATH` and your existing Kubernetes configuration. Neither requires `jq`. **Go is the recommended build for new installations.** If you only need a single shortcut, copying its Bash script is the quickest option.
+Both builds use the `kubectl` on your `PATH` and your existing kubeconfig for live queries. Neither requires `jq`.
 
-| Build | What you get | What you need |
+| Feature | [Go binary](#download-the-go-binary) | [Bash scripts](#lightweight-bash-scripts) |
 | --- | --- | --- |
-| [Go](#go-on-linux-and-macos) | One native executable, live pod dashboard, unified subcommands, optional shortcuts, embedded Zsh completion | Go 1.22+ to compile. Only `kubectl` at runtime. |
-| [Bash](#lightweight-bash-scripts) | Four independent scripts you can install together or copy individually | Bash and `kubectl`. No compilation. |
-| Python | Under consideration | No Python package is available. |
+| Best for | One native command and an interactive dashboard | Installing just the shortcuts you use |
+| Commands | `kubem8 logs`, `describe`, `delete`, `scale`, `dashboard` and optional shortcuts | `klog`, `kdescribe`, `kdel` and `kscale` |
+| Live logs | Follow a stream or switch pods in the dashboard | Follow a stream with `klog -f` |
+| Zsh completion | Embedded in the executable | Included as `completions/_kubem8` |
+| Requirements | Linux, macOS or Windows. The prebuilt binary runs without Go or Bash. | Bash. Each script works independently. |
 
-The examples below use the shortcuts. With just the Go binary, replace `klog` with `kubem8 logs` or even `kubem8 klog`. The same pattern works for the other three commands.
+**Choose Go** for the dashboard or native Windows support. **Choose Bash** if you want a single script you can read and copy. Both support literal name matching, container selection, log following, confirmations and dry runs. The examples below use the shortcuts. With just the Go binary, replace `klog` with `kubem8 logs` or `kubem8 klog`. The same pattern works for the other three commands.
+
+A Python version is under consideration. This release ships Go and Bash.
 
 ## Install
 
-Start in a checkout of the repository. The Go build is available from source.
+### Download the Go binary
+
+Pick a [v0.1.0 release](https://github.com/teezyyoxo/kubem8/releases/tag/v0.1.0) archive for your OS and CPU. On Linux or macOS, run `uname -m`. Choose x64 for `x86_64` and ARM64 for `aarch64` or `arm64`. On Windows, check **Settings → System → About → System type**.
+
+| Platform | x64 (Intel or AMD) | ARM64 |
+| --- | --- | --- |
+| Linux | [linux-amd64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-linux-amd64.tar.gz) | [linux-arm64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-linux-arm64.tar.gz) |
+| macOS | [macos-amd64.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-macos-amd64.tar.gz) | [macos-arm64.tar.gz (Apple silicon)](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-macos-arm64.tar.gz) |
+| Windows | [windows-amd64.zip](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-windows-amd64.zip) | [windows-arm64.zip](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-windows-arm64.zip) |
+
+Prefer shell scripts? Download the [Bash archive](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-bash.tar.gz) and follow the [Bash instructions](#lightweight-bash-scripts).
+
+<details>
+<summary>Check the download before extracting it</summary>
+
+Compare the SHA-256 hash of your archive with the matching filename in [SHA256SUMS](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/SHA256SUMS). Substitute the file you downloaded.
+
+```bash
+sha256sum kubem8-v0.1.0-linux-amd64.tar.gz       # Linux
+shasum -a 256 kubem8-v0.1.0-macos-arm64.tar.gz   # macOS
+```
+
+```powershell
+Get-FileHash .\kubem8-v0.1.0-windows-amd64.zip -Algorithm SHA256
+```
+
+</details>
+
+**Linux and macOS** — From your downloads directory, replace the example package name with yours. Run the demo before installing anything.
+
+```bash
+package=kubem8-v0.1.0-linux-amd64
+tar -xzf "$package.tar.gz"
+cd "$package"
+./kubem8 dashboard --demo --core -A
+```
+
+Press **Q** to quit. Run `bash install.sh --go ./kubem8` to install the binary and all four shortcuts in `~/.local/bin`. Add that directory to your `PATH` if needed. To keep existing Bash shortcuts, copy only `kubem8` to a directory on your `PATH`.
+
+**Windows** — From your downloads directory in PowerShell, use `arm64` in place of `amd64` for Windows on Arm.
+
+```powershell
+$package = 'kubem8-v0.1.0-windows-amd64'
+Expand-Archive -LiteralPath "$package.zip" -DestinationPath .
+Set-Location -LiteralPath $package
+.\kubem8.exe dashboard --demo --core -A
+```
+
+For regular use, put `kubem8.exe` in a directory on your `PATH`. The Windows and macOS binaries ship without publisher certificates.
+
+### Build Go from source
+
+If you prefer to compile the binary, install Go 1.22+ and start in a checkout of the repository.
 
 ```bash
 git clone https://github.com/teezyyoxo/kubem8.git
 cd kubem8
 ```
 
-### Go on Linux and macOS
+#### Go on Linux and macOS
 
 ```bash
 go build -trimpath -o bin/kubem8 .
@@ -61,7 +117,7 @@ This installs `kubem8` and four relative symlinks in `~/.local/bin`. The executa
 
 To uninstall the Go build and links, run `bash install.sh --go ./bin/kubem8 --uninstall` with the same binary and destination. Uninstall before rebuilding so the installer can verify the installed copy. It refuses to overwrite conflicting commands.
 
-### Go on Windows
+#### Go on Windows
 
 Build from PowerShell. The following commands put the executable and its shortcuts in the checkout's `bin` directory for the current session.
 
@@ -79,7 +135,11 @@ You can skip the copies if you only use `kubem8 logs`, `kubem8 describe`, `kubem
 
 ### Lightweight Bash scripts
 
+Download [kubem8-v0.1.0-bash.tar.gz](https://github.com/teezyyoxo/kubem8/releases/download/v0.1.0/kubem8-v0.1.0-bash.tar.gz). If you're already in a repository checkout, skip the first two commands.
+
 ```bash
+tar -xzf kubem8-v0.1.0-bash.tar.gz
+cd kubem8-v0.1.0-bash
 bash install.sh
 export PATH="$HOME/.local/bin:$PATH"   # if it's not already there
 klog --help
@@ -90,7 +150,7 @@ The installer puts all four commands in `~/.local/bin`. If you needed the `expor
 <details>
 <summary>Install one command, use a custom directory, or uninstall</summary>
 
-Each of the four Bash commands in the repo root works on its own. For just `klog`, run the following from the checkout.
+Each of the four Bash commands works on its own. For just `klog`, run the following from the extracted folder or checkout.
 
 ```bash
 mkdir -p "$HOME/.local/bin"
@@ -117,7 +177,7 @@ mkdir -p "$HOME/.zsh/completions"
 kubem8 completion zsh > "$HOME/.zsh/completions/_kubem8"
 ```
 
-For Bash-only installs, replace the second command with `cp completions/_kubem8 "$HOME/.zsh/completions/"` from the repo. Add these lines to `~/.zshrc` and start a new shell.
+For Bash-only installs, replace the second command with `cp completions/_kubem8 "$HOME/.zsh/completions/"` from the extracted folder or checkout. Add these lines to `~/.zshrc` and start a new shell.
 
 ```zsh
 fpath=("$HOME/.zsh/completions" $fpath)
@@ -152,6 +212,14 @@ Press **U** to isolate the two problem pods. Select the checkout pod with six re
 
 [![Simulated checkout database timeouts above a pod in CrashLoopBackOff and a pending inventory pod](docs/assets/dashboard-problems.png)](docs/assets/dashboard-problems.png)
 
+### Switch namespaces without restarting
+
+Press **N**, type `staging`, then press **Enter**. In the demo the total drops from 28 pods to 12, and the problems filter stays on. Press **N** again and use **↑** or **↓** to cycle through known names. Enter `*` for all namespaces or press **Esc** to cancel. **Ctrl+U** clears the input.
+
+[![Namespace picker with staging entered and dev, staging and all namespaces available](docs/assets/dashboard-namespace.png)](docs/assets/dashboard-namespace.png)
+
+The picker remembers namespaces you visited or saw in the pod list. You can also type a name that isn't listed. Switching refreshes the pod table and stops the previous log stream. It keeps your filters and context, never edits kubeconfig, and doesn't request a list of namespaces. Choosing `*` requires permission to list pods across namespaces.
+
 ### Monitor a live cluster
 
 ```bash
@@ -168,6 +236,7 @@ The dashboard requests the last 100 lines from the selected pod's first applicat
 | `Q` or Ctrl+C | Quit without changing the cluster |
 | ↑ / ↓, `K` / `J`, or mouse wheel | Select the previous or next pod, or move a page in page mode |
 | Click a pod | Follow that pod's logs |
+| `N` | Type a namespace or use ↑ / ↓ to cycle. Enter applies, Esc cancels, and `*` selects all namespaces |
 | `C` | Cycle through application and init containers |
 | Space | Pause the log display or catch up to the live stream |
 | `L` | Hide and stop logs, or show and reconnect them |
@@ -342,9 +411,13 @@ bash tests/run.sh         # Bash commands
 bash tests/run.sh --go ./bin/kubem8  # Same scenarios plus unified Go commands
 zsh -f tests/completion.zsh
 bash tests/jsonpath.sh    # Local kubectl client and a disposable offline fixture
-shellcheck -x kdel kdescribe klog kscale install.sh scripts/build.sh tests/*.sh tests/mock.bash
+shellcheck -x kdel kdescribe klog kscale install.sh scripts/*.sh tests/*.sh tests/mock.bash
 ```
 
 The tests need no running cluster. [CI](.github/workflows/ci.yml) checks Bash syntax, generated files, ShellCheck, and command behavior. The offline test exercises [kubectl's JSONPath printer](https://kubernetes.io/docs/reference/kubectl/jsonpath/) with sample Pods, Deployments, and StatefulSets.
 
-For each release, check the [changelog](CHANGELOG.md) for the builds that shipped, installation requirements, and any differences in commands or flags. When preparing a release, use the [release notes template](.github/RELEASE_TEMPLATE.md) and update the [build comparison](#cli-builds) if availability changes.
+### Preparing a release
+
+Update the [changelog](CHANGELOG.md), build comparison and download links. Use the [release notes template](.github/RELEASE_TEMPLATE.md) to create `docs/releases/vX.Y.Z.md`. On Linux, run `bash scripts/release.sh vX.Y.Z` with Go, GNU tar, zip, unzip and sha256sum installed to test packaging into a new `bin/releases/vX.Y.Z` directory.
+
+Pushing a `vX.Y.Z` tag runs the platform checks, then builds the archives and publishes the GitHub release with the matching notes and checksums.
